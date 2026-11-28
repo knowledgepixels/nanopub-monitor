@@ -1,3 +1,13 @@
+## [1.11.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.10.0...nanopub-monitor-1.11.0) (2026-11-28)
+
+### Features
+
+* drop services the network stops announcing ([e9953ae](https://github.com/knowledgepixels/nanopub-monitor/commit/e9953aed22864ae69073cffa6b66aba981f50e4d))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([05ee8c0](https://github.com/knowledgepixels/nanopub-monitor/commit/05ee8c06f838f02af5d50bd66de45e4b4c9ae7e1))
+
 ## [1.10.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.9.0...nanopub-monitor-1.10.0) (2026-11-27)
 
 ### Features
