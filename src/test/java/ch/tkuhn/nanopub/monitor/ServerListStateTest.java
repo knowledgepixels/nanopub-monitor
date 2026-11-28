@@ -298,6 +298,106 @@ class ServerListStateTest {
     }
 
     /**
+     * A service that stops being announced, as when its intro is retracted, is dropped once it has
+     * gone unannounced for the whole grace period, and the others keep their data.
+     */
+    @Test
+    void aServiceUnannouncedForTheGracePeriodIsDropped() {
+        NanopubService kept = TestServers.service("https://kept.example.org/", REGISTRY_TYPE);
+        NanopubService retracted = TestServers.service("https://retracted.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(kept, retracted);
+        List<NanopubService> announced = new ArrayList<>(List.of(kept, retracted));
+        ServerList sl = ServerList.resetTo(() -> announced);
+        sl.getServerData(kept).reportTestSuccess(5);
+
+        announced.remove(retracted);
+        sl.refresh(1000);
+        sl.refresh(1000 + ServerList.DROP_UNANNOUNCED_AFTER_MS - 1);
+
+        assertNotNull(sl.getServerData(retracted), "Still tracked within the grace period");
+
+        sl.refresh(1000 + ServerList.DROP_UNANNOUNCED_AFTER_MS);
+
+        assertNull(sl.getServerData(retracted));
+        assertEquals(1, sl.getServerCount());
+        assertEquals("OK", sl.getServerData(kept).getStatusString(), "A service still announced keeps its data");
+    }
+
+    /**
+     * A service that one refresh leaves out and a later one announces again, as when a lagging
+     * Query instance answers in between, is kept and starts its grace period afresh next time.
+     */
+    @Test
+    void aServiceAnnouncedAgainWithinTheGracePeriodIsKept() {
+        NanopubService a = TestServers.service("https://a.example.org/", REGISTRY_TYPE);
+        NanopubService b = TestServers.service("https://b.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(a, b);
+        List<NanopubService> announced = new ArrayList<>(List.of(a, b));
+        ServerList sl = ServerList.resetTo(() -> announced);
+        sl.getServerData(b).reportTestSuccess(5);
+        long grace = ServerList.DROP_UNANNOUNCED_AFTER_MS;
+
+        announced.remove(b);
+        sl.refresh(1000);
+        announced.add(b);
+        sl.refresh(1000 + grace / 2);
+        announced.remove(b);
+        sl.refresh(1000 + grace);
+        sl.refresh(1000 + grace + grace / 2);
+
+        assertNotNull(sl.getServerData(b), "Missing for only half the grace period since it was last announced");
+        assertEquals("OK", sl.getServerData(b).getStatusString());
+    }
+
+    /**
+     * An answer that announces no services at all drops none of the known ones.
+     */
+    @Test
+    void anEmptyAnswerDropsNothing() {
+        NanopubService a = TestServers.service("https://a.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(a);
+        List<NanopubService> announced = new ArrayList<>(List.of(a));
+        ServerList sl = ServerList.resetTo(() -> announced);
+
+        announced.clear();
+        sl.refresh(1000);
+        sl.refresh(1000 + 2 * ServerList.DROP_UNANNOUNCED_AFTER_MS);
+
+        assertNotNull(sl.getServerData(a));
+    }
+
+    /**
+     * A test instance, which is never announced itself, is kept while the service it mirrors is
+     * announced, and dropped along with it.
+     */
+    @Test
+    void aTestInstanceIsKeptExactlyAsLongAsTheServiceItMirrors() {
+        NanopubService mirrored = TestServers.service("https://mirrored.example.org/", REGISTRY_TYPE);
+        NanopubService other = TestServers.service("https://other.example.org/", QUERY_TYPE);
+        NanopubService test = TestServers.service("https://test.mirrored.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(mirrored, other);
+        TestServers.locate("https://test.mirrored.example.org/", ServerIpInfo.empty);
+        TestServers.locate("https://test.other.example.org/", ServerIpInfo.empty);
+        List<NanopubService> announced = new ArrayList<>(List.of(mirrored, other));
+        ServerList sl = ServerList.resetTo(() -> announced);
+        sl.addTestInstances(candidate -> candidate.equals(test));
+        long grace = ServerList.DROP_UNANNOUNCED_AFTER_MS;
+
+        sl.refresh(1000);
+        sl.refresh(1000 + grace);
+
+        assertNotNull(sl.getServerData(test), "Its service is still announced");
+
+        announced.remove(mirrored);
+        sl.refresh(1000 + grace);
+        sl.refresh(1000 + 2 * grace);
+
+        assertNull(sl.getServerData(mirrored));
+        assertNull(sl.getServerData(test));
+        assertEquals(1, sl.getServerCount());
+    }
+
+    /**
      * Each row of the services query becomes a service of its type.
      */
     @Test

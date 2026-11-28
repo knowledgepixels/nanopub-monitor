@@ -29,6 +29,9 @@ Query](https://github.com/knowledgepixels/nanopub-query) instance which services
 them every few seconds, and holds the results in memory. That makes it cheap to run and gives it nothing to back up,
 but also means a restart starts the statistics from scratch.
 
+A service drops off the list once the network has stopped announcing it for ten minutes, for example because
+the nanopublication that introduced it was retracted.
+
 It needs no configuration to run:
 
 ```bash

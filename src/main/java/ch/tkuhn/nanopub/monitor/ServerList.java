@@ -73,6 +73,7 @@ public class ServerList implements Serializable {
     static synchronized ServerList resetTo(ServiceSource source) {
         servers.clear();
         testInstanceProbedAt.clear();
+        unannouncedSince.clear();
         serviceSource = source;
         serverList = new ServerList();
         return serverList;
@@ -267,10 +268,92 @@ public class ServerList implements Serializable {
 
     /**
      * Refresh the server list by fetching data from the central registry API.
-     * This method updates the internal list of servers.
+     * This method updates the internal list of servers: it starts tracking the newly announced
+     * services and stops tracking those that have not been announced for
+     * {@link #DROP_UNANNOUNCED_AFTER_MS}.
      */
     public void refresh() {
-        refreshFromSource();
+        refresh(System.currentTimeMillis());
+    }
+
+    /**
+     * How long a tracked service may go unannounced before the list stops tracking it. A service
+     * stops being announced when the nanopublication that introduced it is retracted, for
+     * example to replace it with one that introduces the service under a corrected URL. Each
+     * refresh asks one randomly chosen Query instance, and one that has not yet loaded a newly
+     * introduced service leaves it out while the others announce it, so a service is dropped
+     * only if every refresh over this whole period leaves it out.
+     */
+    static final long DROP_UNANNOUNCED_AFTER_MS = 10 * 60 * 1000;
+
+    private static final Map<NanopubService, Long> unannouncedSince = new ConcurrentHashMap<>();
+
+    /**
+     * Refresh the server list as of the given time. An answer that announces no services at all
+     * is not taken as the network having none: a Query instance that lacks the data answers with
+     * an empty result rather than an error, so such an answer adds nothing and drops nothing.
+     *
+     * @param now the current time, in milliseconds since the epoch
+     */
+    void refresh(long now) {
+        List<NanopubService> announced;
+        try {
+            announced = serviceSource.fetchServices();
+        } catch (Exception ex) {
+            logger.error("Could not refresh server list from API query '{}'", SERVICES_QUERY_ID, ex);
+            return;
+        }
+        if (announced.isEmpty()) {
+            logger.warn("API query '{}' announced no services; keeping the {} known ones", SERVICES_QUERY_ID, servers.size());
+            return;
+        }
+        int newCount = 0;
+        for (NanopubService ns : announced) {
+            if (addIfNew(ns)) {
+                newCount++;
+            }
+        }
+        int droppedCount = dropUnannounced(announced, now);
+        logger.debug("Server list refreshed from '{}': {} new servers found, {} dropped, {} total", SERVICES_QUERY_ID,
+                newCount, droppedCount, servers.size());
+    }
+
+    /**
+     * Stop tracking the services that no refresh has announced for
+     * {@link #DROP_UNANNOUNCED_AFTER_MS}, and note since when the others still tracked have been
+     * missing. A test instance is never announced itself, so it counts as announced for as long
+     * as the service it mirrors is.
+     *
+     * @param announced the services the latest refresh announced
+     * @param now       the current time, in milliseconds since the epoch
+     * @return the number of services no longer tracked
+     */
+    private static int dropUnannounced(List<NanopubService> announced, long now) {
+        Set<NanopubService> announcedSet = new HashSet<>(announced);
+        Set<String> mirroredUrls = new HashSet<>();
+        for (NanopubService ns : announced) {
+            if (mayHaveTestInstance(ns)) {
+                String url = testInstanceUrl(ns.getServiceIri().stringValue());
+                if (url != null) {
+                    mirroredUrls.add(url);
+                }
+            }
+        }
+        int droppedCount = 0;
+        for (NanopubService ns : servers.keySet()) {
+            if (announcedSet.contains(ns) || mirroredUrls.contains(ns.getServiceIri().stringValue())) {
+                unannouncedSince.remove(ns);
+                continue;
+            }
+            long since = unannouncedSince.computeIfAbsent(ns, k -> now);
+            if (now - since >= DROP_UNANNOUNCED_AFTER_MS) {
+                servers.remove(ns);
+                unannouncedSince.remove(ns);
+                droppedCount++;
+                logger.info("No longer monitoring {}: not announced for {} minutes", ns, (now - since) / 60000);
+            }
+        }
+        return droppedCount;
     }
 
     /**
@@ -409,20 +492,6 @@ public class ServerList implements Serializable {
             return false;
         }
         return servers.putIfAbsent(ns, new ServerData(ns, null)) == null;
-    }
-
-    private void refreshFromSource() {
-        try {
-            int newCount = 0;
-            for (NanopubService ns : serviceSource.fetchServices()) {
-                if (addIfNew(ns)) {
-                    newCount++;
-                }
-            }
-            logger.debug("Server list refreshed from '{}': {} new servers found, {} total", SERVICES_QUERY_ID, newCount, servers.size());
-        } catch (Exception ex) {
-            logger.error("Could not refresh server list from API query '{}'", SERVICES_QUERY_ID, ex);
-        }
     }
 
     /**
