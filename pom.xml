@@ -26,7 +26,7 @@
     <jib.maven.plugin.version>3.5.2</jib.maven.plugin.version>
     <jacoco.maven.plugin.version>0.8.16</jacoco.maven.plugin.version>
     <maven.war.plugin.version>3.5.1</maven.war.plugin.version>
-    <jetty.version>12.1.15</jetty.version>
+    <jetty.version>12.1.16</jetty.version>
 
     <!-- dependency versions -->
     <wicket.version>11.0.0</wicket.version>
