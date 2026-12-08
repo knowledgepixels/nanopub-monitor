@@ -44,6 +44,10 @@ public class ServerData implements Serializable {
     private Long loaderLastSuccessAgeSeconds;
     private Long behindSinceMs;
     private boolean testInstance;
+    private boolean readOnly;
+    private boolean directory;
+    private Integer storeCount;
+    private Integer unavailableStoreCount;
     private String version;
 
     int countSuccess = 0;
@@ -550,6 +554,19 @@ public class ServerData implements Serializable {
     }
 
     /**
+     * Report that this directory answers, but that some of the stores it lists do not.
+     *
+     * <p>Like {@link #reportStalled()}, this leaves the success/failure counters alone: the
+     * directory itself is up, and the OK ratio measures that. Call after
+     * {@link #reportTestSuccess(long)}, which resets the status to OK.
+     */
+    public void reportDegraded() {
+        status = "DEGRADED";
+        logger.info("Test result: {} DEGRADED ({} of {} stores unavailable)",
+                service.getServiceIri(), unavailableStoreCount, storeCount);
+    }
+
+    /**
      * Get the server software version reported by this server, or null if unknown.
      *
      * @return the version, or null
@@ -583,6 +600,95 @@ public class ServerData implements Serializable {
      */
     public void setTestInstance(boolean testInstance) {
         this.testInstance = testInstance;
+    }
+
+    /**
+     * Whether this registry is read-only: it serves fixed sets of nanopublications from files,
+     * takes no new ones and computes no trust state. A directory of stores is read-only too.
+     *
+     * @return true if it reports itself as read-only
+     */
+    public boolean isReadOnly() {
+        return readOnly;
+    }
+
+    /**
+     * Set whether this registry is read-only.
+     *
+     * @param readOnly true if it reports itself as read-only
+     */
+    public void setReadOnly(boolean readOnly) {
+        this.readOnly = readOnly;
+    }
+
+    /**
+     * Whether this registry is a directory: it lists stores and serves each one as a registry
+     * of its own, and holds no nanopublications at its root.
+     *
+     * @return true if it reports itself as a directory
+     */
+    public boolean isDirectory() {
+        return directory;
+    }
+
+    /**
+     * Set whether this registry is a directory of stores.
+     *
+     * @param directory true if it reports itself as a directory
+     */
+    public void setDirectory(boolean directory) {
+        this.directory = directory;
+    }
+
+    /**
+     * Get the number of stores this directory lists, or null if unknown or not a directory.
+     *
+     * @return the number of stores, or null
+     */
+    public Integer getStoreCount() {
+        return storeCount;
+    }
+
+    /**
+     * Get the number of listed stores that do not answer, or null if unknown or not a directory.
+     *
+     * @return the number of unavailable stores, or null
+     */
+    public Integer getUnavailableStoreCount() {
+        return unavailableStoreCount;
+    }
+
+    /**
+     * Set what a directory reports about its stores.
+     *
+     * @param storeCount            the number of stores it lists, or null if unknown
+     * @param unavailableStoreCount how many of them do not answer, or null if unknown
+     */
+    public void setStoreCounts(Integer storeCount, Integer unavailableStoreCount) {
+        this.storeCount = storeCount;
+        this.unavailableStoreCount = unavailableStoreCount;
+    }
+
+    /**
+     * Whether some of the stores this directory lists do not answer.
+     *
+     * @return true if the number of unavailable stores is known and not zero
+     */
+    public boolean hasUnavailableStores() {
+        return unavailableStoreCount != null && unavailableStoreCount > 0;
+    }
+
+    /**
+     * Describe the stores of a directory, or "" if their number is unknown.
+     *
+     * @return e.g. "in 1 store", "in 3 stores" or "in 3 stores, 1 unavailable"
+     */
+    public String getStoresString() {
+        if (storeCount == null) {
+            return "";
+        }
+        String stores = "in " + storeCount + (storeCount == 1 ? " store" : " stores");
+        return hasUnavailableStores() ? stores + ", " + unavailableStoreCount + " unavailable" : stores;
     }
 
     /**

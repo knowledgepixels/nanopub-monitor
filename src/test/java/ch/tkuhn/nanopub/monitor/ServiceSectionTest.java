@@ -135,6 +135,36 @@ class ServiceSectionTest {
     }
 
     /**
+     * Read-only registries come after the live ones, even when they need attention and the live
+     * ones do not, and before the test instances.
+     */
+    @Test
+    void readOnlyRegistriesComeAfterTheLiveOnes() {
+        String type = "https://w3id.org/np/o/service/terms/nanopub-registry-1.0";
+        NanopubService degradedDirectory = TestServers.service("https://a.example.org/", type);
+        NanopubService test = TestServers.service("https://b.example.org/", type);
+        NanopubService readOnly = TestServers.service("https://c.example.org/", type);
+        NanopubService live = TestServers.service("https://d.example.org/", type);
+        ServerList sl = TestServers.serverList(degradedDirectory, test, readOnly, live);
+        sl.getServerData(degradedDirectory).setReadOnly(true);
+        sl.getServerData(degradedDirectory).setDirectory(true);
+        sl.getServerData(degradedDirectory).reportTestSuccess(10);
+        sl.getServerData(degradedDirectory).reportDegraded();
+        sl.getServerData(test).setTestInstance(true);
+        sl.getServerData(test).reportTestSuccess(10);
+        sl.getServerData(readOnly).setReadOnly(true);
+        sl.getServerData(readOnly).reportTestSuccess(10);
+        sl.getServerData(live).reportTestSuccess(10);
+
+        ServiceSection section = sectionsOf(sl).get(0);
+
+        assertEquals(List.of("https://d.example.org/", "https://a.example.org/", "https://c.example.org/",
+                "https://b.example.org/"), section.getServers().stream().map(ServerData::getServiceId).toList());
+        assertEquals(3, section.getOkCount());
+        assertEquals(1, section.getAttentionCount(), "The degraded directory");
+    }
+
+    /**
      * Two versions of a type share one section, which names them both.
      */
     @Test

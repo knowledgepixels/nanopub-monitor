@@ -112,7 +112,8 @@ public class ServerList implements Serializable {
     /**
      * Get a sorted list of all server data entries.
      * Sorting is done by service type IRI (descending), then test instances after the others,
-     * then by IP address (ascending), then by service IRI (ascending).
+     * then read-only registries after the live ones, then by IP address (ascending), then by
+     * service IRI (ascending).
      *
      * @return sorted list of ServerData
      */
@@ -126,6 +127,9 @@ public class ServerList implements Serializable {
                 }
                 if (o1.isTestInstance() != o2.isTestInstance()) {
                     return o1.isTestInstance() ? 1 : -1;
+                }
+                if (o1.isReadOnly() != o2.isReadOnly()) {
+                    return o1.isReadOnly() ? 1 : -1;
                 }
                 if (o1.getIpInfo() == null || o1.getIpInfo().getIp() == null) return -1;
                 if (o2.getIpInfo() == null || o2.getIpInfo().getIp() == null) return 1;
@@ -154,6 +158,10 @@ public class ServerList implements Serializable {
      * hash if it reports no network hash). Used as the consensus value within a setting cohort:
      * registries with the same setting but a different hash are flagged as outliers. Comparing
      * hashes across different settings is not meaningful, so the calculation is scoped per setting.
+     * <p>
+     * A read-only registry has no say in it, whatever it reports. It computes no trust state and
+     * publishes the hash of an empty one, the same on every read-only registry, so a few of them
+     * built with the setting of a live registry would otherwise tie with it or outvote it.
      *
      * @param setting the registry setting (trusty URI); if null, the result is null
      * @return the majority hash for the cohort, or null if the cohort has none
@@ -163,6 +171,7 @@ public class ServerList implements Serializable {
         Map<String, Integer> counts = new HashMap<>();
         for (ServerData sd : servers.values()) {
             if (!sd.hasServiceTypePrefix(NanopubService.NANOPUB_REGISTRY_TYPE_IRI)) continue;
+            if (sd.isReadOnly()) continue;
             if (!setting.equals(sd.getCurrentSetting())) continue;
             String h = sd.getComparableTrustHash();
             if (h == null) continue;
@@ -223,13 +232,14 @@ public class ServerList implements Serializable {
      * instances, the hash is the loaded-nanopub checksum and the cohort is query instances with the
      * same test-instance status. Returns "consensus" if it matches the cohort majority, "outlier"
      * if it differs, or null if the server reports no comparable hash (or, for registries, no
-     * setting).
+     * setting). A read-only registry is never compared, as it computes no trust state.
      *
      * @param sd the server data
      * @return "consensus", "outlier", or null
      */
     public String getHashGroupLabel(ServerData sd) {
         if (sd.hasServiceTypePrefix(NanopubService.NANOPUB_REGISTRY_TYPE_IRI)) {
+            if (sd.isReadOnly()) return null;
             String h = sd.getComparableTrustHash();
             if (h == null) return null;
             String setting = sd.getCurrentSetting();

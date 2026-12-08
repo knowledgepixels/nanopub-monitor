@@ -120,6 +120,7 @@ class MonitorPageTest {
         tester.assertLabel(REGISTRY_ROWS + "1:trust:trust-hash", "hash-majorit");
         tester.assertLabel(REGISTRY_ROWS + "1:version", "v1.4.0");
         tester.assertInvisible(REGISTRY_ROWS + "1:testchip");
+        tester.assertInvisible(REGISTRY_ROWS + "1:modechip");
         tester.assertInvisible(REGISTRY_ROWS + "1:checksum");
         tester.assertVisible("tablecontainer:sections:0:trust-header");
         tester.assertInvisible("tablecontainer:sections:0:sync-header");
@@ -168,6 +169,66 @@ class MonitorPageTest {
         tester.assertInvisible(REGISTRY_ROWS + "0:last-seen");
         tester.assertLabel(REGISTRY_ROWS + "0:place", "unknown city, unknown country");
         tester.assertLabel(REGISTRY_ROWS + "0:region", "unknown region");
+    }
+
+    /**
+     * A read-only registry and a directory are shown as what they are: with a chip, without a
+     * trust state hash or a peer label, after the live registry, and the directory with its stores.
+     */
+    @Test
+    void readOnlyRegistriesAndDirectoriesAreShownAsSuch() {
+        TestServers.serverList(
+                TestServers.service("https://a.example.org/", REGISTRY_TYPE),
+                TestServers.service("https://b.example.org/", REGISTRY_TYPE),
+                TestServers.service("https://c.example.org/", REGISTRY_TYPE));
+        ServerData directory = tracked("https://a.example.org/", REGISTRY_TYPE);
+        directory.setReadOnly(true);
+        directory.setDirectory(true);
+        directory.setStoreCounts(3, 1);
+        directory.setNanopubCount(110000L);
+        directory.reportTestSuccess(20);
+        directory.reportDegraded();
+        ServerData readOnly = tracked("https://b.example.org/", REGISTRY_TYPE);
+        readOnly.setReadOnly(true);
+        readOnly.setCurrentSetting("RAcurrent0123");
+        readOnly.setTrustStateHash("hash-of-an-empty-trust-state");
+        readOnly.setNanopubCount(4200L);
+        readOnly.reportTestSuccess(20);
+        ServerData live = tracked("https://c.example.org/", REGISTRY_TYPE);
+        live.setCurrentSetting("RAcurrent0123");
+        live.setTrustStateHash("hash-live-0123456789");
+        live.setNanopubCount(5000L);
+        live.reportTestSuccess(20);
+
+        String markup = render();
+
+        tester.assertLabel(REGISTRY_ROWS + "0:urllink:url", "c.example.org");
+        tester.assertInvisible(REGISTRY_ROWS + "0:modechip");
+        tester.assertLabel(REGISTRY_ROWS + "0:trust:trust-hash", "hash-live-01");
+        tester.assertLabel(REGISTRY_ROWS + "0:trust:trust-group", "consensus");
+        tester.assertInvisible(REGISTRY_ROWS + "0:count:count-stores");
+
+        tester.assertLabel(REGISTRY_ROWS + "1:urllink:url", "a.example.org");
+        tester.assertLabel(REGISTRY_ROWS + "1:modechip", "DIRECTORY");
+        tester.assertLabel(REGISTRY_ROWS + "1:status", "DEGRADED");
+        tester.assertLabel(REGISTRY_ROWS + "1:trust:setting", "");
+        tester.assertLabel(REGISTRY_ROWS + "1:trust:trust-hash", "read-only");
+        tester.assertInvisible(REGISTRY_ROWS + "1:trust:trust-group");
+        tester.assertLabel(REGISTRY_ROWS + "1:count:count-value", String.format("%,d", 110000L));
+        tester.assertLabel(REGISTRY_ROWS + "1:count:count-stores", "in 3 stores, 1 unavailable");
+
+        tester.assertLabel(REGISTRY_ROWS + "2:urllink:url", "b.example.org");
+        tester.assertLabel(REGISTRY_ROWS + "2:modechip", "READ-ONLY");
+        tester.assertLabel(REGISTRY_ROWS + "2:status", "OK");
+        tester.assertLabel(REGISTRY_ROWS + "2:trust:setting", "RAcurrent0");
+        tester.assertLabel(REGISTRY_ROWS + "2:trust:trust-hash", "read-only");
+        tester.assertInvisible(REGISTRY_ROWS + "2:trust:trust-group");
+        tester.assertInvisible(REGISTRY_ROWS + "2:count:count-stores");
+
+        tester.assertLabel("tablecontainer:summary:0:ok", "2");
+        tester.assertLabel("tablecontainer:summary:0:attention:attention-count", "1 need attention");
+        assertTrue(markup.contains("badge warn"), "A degraded directory is a warning, in:\n" + markup);
+        assertTrue(!markup.contains("hash-of-an-e"), "The hash of an empty trust state is not shown");
     }
 
     /**

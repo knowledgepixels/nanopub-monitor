@@ -20,6 +20,7 @@ class ServiceCellsTest {
     void statusClassDistinguishesStalledAndUnseen() {
         assertEquals("ok", ServiceCells.statusClass("OK"));
         assertEquals("warn", ServiceCells.statusClass("STALLED"));
+        assertEquals("warn", ServiceCells.statusClass("DEGRADED"));
         assertEquals("idle", ServiceCells.statusClass("NOT SEEN"));
         assertEquals("bad", ServiceCells.statusClass("DOWN"));
     }

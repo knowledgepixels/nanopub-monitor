@@ -118,8 +118,9 @@ public class ServiceSection implements Serializable {
     }
 
     /**
-     * Sort instances so that test instances come last, and within each of the two groups those
-     * needing attention come first, then by URL.
+     * Sort instances so that test instances come last and, among the others as among them,
+     * read-only registries come after the live ones. Within each of these groups those needing
+     * attention come first, then by URL.
      *
      * @param servers    the instances
      * @param serverList the server list, used to tell consensus from outliers
@@ -128,6 +129,7 @@ public class ServiceSection implements Serializable {
     private static List<ServerData> sortedByAttention(List<ServerData> servers, ServerList serverList) {
         List<ServerData> sorted = new ArrayList<>(servers);
         sorted.sort(Comparator.comparing(ServerData::isTestInstance)
+                .thenComparing(ServerData::isReadOnly)
                 .thenComparing(sd -> !needsAttention(sd, serverList))
                 .thenComparing(ServerData::getServiceId));
         return sorted;
@@ -192,7 +194,8 @@ public class ServiceSection implements Serializable {
     }
 
     /**
-     * Get the instances in this section, those needing attention first, then by URL.
+     * Get the instances in this section: test instances last, read-only registries after the
+     * live ones, and within these groups those needing attention first, then by URL.
      *
      * @return the instances
      */

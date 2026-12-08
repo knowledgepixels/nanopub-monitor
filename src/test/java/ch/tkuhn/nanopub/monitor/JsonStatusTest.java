@@ -63,6 +63,54 @@ class JsonStatusTest {
     }
 
     /**
+     * A live registry is described as neither read-only nor a directory, with no stores.
+     */
+    @Test
+    void aLiveRegistryIsDescribedAsSuch() {
+        NanopubService service = TestServers.service("https://registry.example.org/",
+                "https://w3id.org/np/o/service/terms/nanopub-registry-1.0");
+        ServerList sl = TestServers.serverList(service);
+
+        Map<String, Object> entry = servers(JsonStatus.statusOf(sl)).get(0);
+
+        assertEquals(false, entry.get("readOnly"));
+        assertEquals(false, entry.get("directory"));
+        assertTrue(entry.containsKey("storeCount"));
+        assertNull(entry.get("storeCount"));
+        assertNull(entry.get("unavailableStoreCount"));
+    }
+
+    /**
+     * A directory is described as read-only, with its stores and without a hash group, whatever
+     * setting and hash it might report.
+     */
+    @Test
+    void aDirectoryIsDescribedWithItsStores() {
+        NanopubService service = TestServers.service("https://registry.example.org/",
+                "https://w3id.org/np/o/service/terms/nanopub-registry-1.0");
+        ServerList sl = TestServers.serverList(service);
+        ServerData sd = sl.getServerData(service);
+        sd.setReadOnly(true);
+        sd.setDirectory(true);
+        sd.setStoreCounts(3, 1);
+        sd.setNanopubCount(110000L);
+        sd.setCurrentSetting("RAsetting");
+        sd.setTrustStateHash("hash-empty");
+        sd.reportTestSuccess(10);
+        sd.reportDegraded();
+
+        Map<String, Object> entry = servers(JsonStatus.statusOf(sl)).get(0);
+
+        assertEquals(true, entry.get("readOnly"));
+        assertEquals(true, entry.get("directory"));
+        assertEquals(3, entry.get("storeCount"));
+        assertEquals(1, entry.get("unavailableStoreCount"));
+        assertEquals(110000L, entry.get("nanopubCount"));
+        assertEquals("DEGRADED", entry.get("status"));
+        assertNull(entry.get("hashGroup"));
+    }
+
+    /**
      * A tested query instance is described with what it reported.
      */
     @Test

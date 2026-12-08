@@ -453,6 +453,13 @@ th.num, td.num {
   vertical-align: 1px;
 }
 
+/* The chip of a read-only registry or a directory carries a tooltip; it is a label, so it
+   does without the dotted underline of other explained text. */
+.mode-chip[title] {
+  text-decoration: none;
+  cursor: help;
+}
+
 /* Test instances are greyed out, so the production instances stand out. */
 tr.test-instance td,
 .map-popover-entry.test-instance {

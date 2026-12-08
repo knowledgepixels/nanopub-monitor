@@ -85,6 +85,39 @@ class ServerDataTest {
     }
 
     /**
+     * A directory with stores that do not answer is degraded without counting as a failure.
+     */
+    @Test
+    void aDegradedDirectoryIsNoFailure() {
+        registry.setStoreCounts(3, 1);
+        registry.reportTestSuccess(5);
+        registry.reportDegraded();
+
+        assertEquals("DEGRADED", registry.getStatusString());
+        assertEquals(1.0f, registry.getSuccessRatio());
+    }
+
+    /**
+     * The stores of a directory are described by their number, naming those that do not answer.
+     */
+    @Test
+    void theStoresOfADirectoryAreDescribed() {
+        assertEquals("", registry.getStoresString());
+        assertFalse(registry.hasUnavailableStores());
+
+        registry.setStoreCounts(1, 0);
+        assertEquals("in 1 store", registry.getStoresString());
+        assertFalse(registry.hasUnavailableStores());
+
+        registry.setStoreCounts(3, 0);
+        assertEquals("in 3 stores", registry.getStoresString());
+
+        registry.setStoreCounts(3, 2);
+        assertEquals("in 3 stores, 2 unavailable", registry.getStoresString());
+        assertTrue(registry.hasUnavailableStores());
+    }
+
+    /**
      * Hashes and checksums are shortened to twelve characters for display, and unknown ones to nothing.
      */
     @Test

@@ -118,6 +118,55 @@ class ServerListStateTest {
     }
 
     /**
+     * Within a type, read-only registries are sorted after the live ones, and test instances
+     * after both.
+     */
+    @Test
+    void readOnlyRegistriesAreSortedAfterTheLiveOnes() {
+        ServerList sl = registries("https://a.example.org/", "https://b.example.org/", "https://c.example.org/");
+        sl.getServerData(TestServers.service("https://a.example.org/", REGISTRY_TYPE)).setTestInstance(true);
+        sl.getServerData(TestServers.service("https://b.example.org/", REGISTRY_TYPE)).setReadOnly(true);
+
+        List<String> order = new ArrayList<>();
+        sl.getSortedServerData().forEach(sd -> order.add(sd.getServiceId()));
+
+        assertEquals(List.of("https://c.example.org/", "https://b.example.org/", "https://a.example.org/"), order);
+    }
+
+    /**
+     * Read-only registries have no say in the consensus of a setting and get no label, although
+     * they all report the same hash, that of an empty trust state, and may name the setting of a
+     * live registry. Here they would otherwise outvote the one live registry.
+     */
+    @Test
+    void readOnlyRegistriesAreKeptOutOfTheConsensus() {
+        ServerList sl = registries("https://a.example.org/", "https://b.example.org/", "https://c.example.org/");
+        ServerData live = report(sl, "https://a.example.org/", "RAsetting", "hash-live");
+        ServerData readOnly = report(sl, "https://b.example.org/", "RAsetting", "hash-empty");
+        readOnly.setReadOnly(true);
+        ServerData alsoReadOnly = report(sl, "https://c.example.org/", "RAsetting", "hash-empty");
+        alsoReadOnly.setReadOnly(true);
+
+        assertEquals("hash-live", sl.getMajorityTrustStateHashForSetting("RAsetting"));
+        assertEquals("consensus", sl.getHashGroupLabel(live));
+        assertNull(sl.getHashGroupLabel(readOnly));
+        assertNull(sl.getHashGroupLabel(alsoReadOnly));
+    }
+
+    /**
+     * A setting that only read-only registries name has no consensus at all.
+     */
+    @Test
+    void aSettingOfReadOnlyRegistriesAloneHasNoConsensus() {
+        ServerList sl = registries("https://a.example.org/");
+        ServerData readOnly = report(sl, "https://a.example.org/", "RAsetting", "hash-empty");
+        readOnly.setReadOnly(true);
+
+        assertNull(sl.getMajorityTrustStateHashForSetting("RAsetting"));
+        assertNull(sl.getHashGroupLabel(readOnly));
+    }
+
+    /**
      * Registries that compute the same trust network agree, whatever they publish about it: a
      * registry that separates the two reports a trust state hash of its own, which depends on its
      * local configuration, and a registry on an older version reports the network as its trust
