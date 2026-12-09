@@ -190,7 +190,7 @@
         <version>${jib.maven.plugin.version}</version>
         <configuration>
           <from>
-            <image>tomcat:11.0.27</image>
+            <image>tomcat:11.0.30</image>
           </from>
           <to>
             <image>${env.IMAGE_NAME}</image>
