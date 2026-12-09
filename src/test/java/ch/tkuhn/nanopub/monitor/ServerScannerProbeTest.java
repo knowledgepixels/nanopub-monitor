@@ -415,6 +415,170 @@ class ServerScannerProbeTest {
     }
 
     /**
+     * A live registry is neither read-only nor a directory, and lists no stores.
+     */
+    @Test
+    void aLiveRegistryIsNeitherReadOnlyNorADirectory() {
+        reply("/registry.json", 200, Map.of(
+                "Nanopub-Registry-Status", "ready",
+                "Nanopub-Registry-Read-Only", "false"), "{}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertFalse(d.isReadOnly());
+        assertFalse(d.isDirectory());
+        assertNull(d.getStoreCount());
+    }
+
+    /**
+     * A read-only registry says so, and still reports the count and the setting of its store.
+     */
+    @Test
+    void aReadOnlyRegistrySaysSo() {
+        reply("/registry.json", 200, Map.of(
+                "Nanopub-Registry-Status", "ready",
+                "Nanopub-Registry-Read-Only", "true",
+                "Nanopub-Registry-Trust-State-Hash", "hash-of-an-empty-trust-state",
+                "Nanopub-Registry-Nanopub-Count", "4200"),
+                "{\"currentSetting\": \"RAcurrent\", \"isReadOnly\": true}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertEquals("OK", d.getStatusString());
+        assertTrue(d.isReadOnly());
+        assertFalse(d.isDirectory());
+        assertNull(d.getStoreCount());
+        assertEquals(4200L, d.getNanopubCount());
+        assertEquals("RAcurrent", d.getCurrentSetting());
+    }
+
+    /**
+     * A directory reports how many stores it lists, and counts the nanopublications of its largest
+     * store, keeping the sum of all its stores' counts apart: stores can overlap.
+     */
+    @Test
+    void aDirectoryReportsItsStores() {
+        reply("/registry.json", 200, Map.of(
+                "Nanopub-Registry-Status", "ready",
+                "Nanopub-Registry-Version", "1.20.0",
+                "Nanopub-Registry-Read-Only", "true",
+                "Nanopub-Registry-Directory", "true"),
+                "{\"status\": \"ready\", \"isReadOnly\": true, \"isDirectory\": true, \"stores\": ["
+                + "{\"name\": \"aa\", \"status\": \"ready\", \"nanopubCount\": 109487},"
+                + "{\"name\": \"bb\", \"status\": \"ready\", \"nanopubCount\": 513}]}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertEquals("OK", d.getStatusString());
+        assertEquals("1.20.0", d.getVersion());
+        assertTrue(d.isDirectory());
+        assertTrue(d.isReadOnly());
+        assertEquals(2, d.getStoreCount());
+        assertEquals(0, d.getUnavailableStoreCount());
+        assertEquals(109487L, d.getNanopubCount());
+        assertEquals(110000L, d.getNanopubCountSum());
+        assertNull(d.getTrustStateHash());
+        assertNull(d.getCurrentSetting());
+    }
+
+    /**
+     * A directory is read-only even if it only says that it is a directory.
+     */
+    @Test
+    void aDirectoryIsReadOnlyByNature() {
+        reply("/registry.json", 200, Map.of("Nanopub-Registry-Directory", "true"), "{\"stores\": []}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertTrue(d.isReadOnly());
+        assertEquals(0, d.getStoreCount());
+        assertEquals(0L, d.getNanopubCount(), "A directory without stores serves no nanopublications");
+        assertEquals(0L, d.getNanopubCountSum());
+        assertEquals("OK", d.getStatusString());
+    }
+
+    /**
+     * A directory none of whose stores answers has an unknown count, rather than none.
+     */
+    @Test
+    void aDirectoryWithoutAnsweringStoresHasAnUnknownCount() {
+        reply("/registry.json", 200, Map.of("Nanopub-Registry-Directory", "true"),
+                "{\"stores\": [{\"name\": \"aa\", \"status\": \"unavailable\"},"
+                + "{\"name\": \"bb\", \"status\": \"unavailable\"}]}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertEquals("DEGRADED", d.getStatusString());
+        assertEquals(2, d.getStoreCount());
+        assertEquals(2, d.getUnavailableStoreCount());
+        assertNull(d.getNanopubCount());
+        assertNull(d.getNanopubCountSum());
+    }
+
+    /**
+     * A directory with a store that does not answer is degraded, which is no failure of its own:
+     * it answered, and the stores that do answer are still counted.
+     */
+    @Test
+    void aDirectoryWithAnUnavailableStoreIsDegraded() {
+        reply("/registry.json", 200, Map.of(
+                "Nanopub-Registry-Status", "ready",
+                "Nanopub-Registry-Directory", "true"),
+                "{\"stores\": ["
+                + "{\"name\": \"aa\", \"status\": \"ready\", \"nanopubCount\": 100},"
+                + "{\"name\": \"bb\", \"status\": \"unavailable\"}]}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertEquals("DEGRADED", d.getStatusString());
+        assertEquals(1.0f, d.getSuccessRatio());
+        assertEquals(2, d.getStoreCount());
+        assertEquals(1, d.getUnavailableStoreCount());
+        assertEquals(100L, d.getNanopubCount());
+        assertEquals(100L, d.getNanopubCountSum());
+    }
+
+    /**
+     * A directory whose info cannot be read is still OK, with nothing known about its stores.
+     */
+    @Test
+    void aDirectoryWithUnreadableInfoHasUnknownStores() {
+        reply("/registry.json", 200, Map.of("Nanopub-Registry-Directory", "true"), "not json");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertEquals("OK", d.getStatusString());
+        assertTrue(d.isDirectory());
+        assertNull(d.getStoreCount());
+        assertNull(d.getUnavailableStoreCount());
+        assertNull(d.getNanopubCount());
+        assertNull(d.getNanopubCountSum());
+    }
+
+    /**
+     * What a registry reported about its stores is forgotten once it is no longer a directory.
+     */
+    @Test
+    void aRegistryThatStopsBeingADirectoryForgetsItsStores() {
+        reply("/registry.json", 200, Map.of("Nanopub-Registry-Directory", "true"),
+                "{\"stores\": [{\"name\": \"aa\", \"status\": \"ready\", \"nanopubCount\": 5},"
+                + "{\"name\": \"bb\", \"status\": \"unavailable\"}]}");
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+        assertEquals("DEGRADED", d.getStatusString());
+        assertEquals(5L, d.getNanopubCountSum());
+
+        reply("/registry.json", 200, Map.of("Nanopub-Registry-Nanopub-Count", "7"), "{}");
+        scanner.testServer(client, d);
+
+        assertEquals("OK", d.getStatusString());
+        assertFalse(d.isDirectory());
+        assertFalse(d.isReadOnly());
+        assertNull(d.getStoreCount());
+        assertNull(d.getNanopubCountSum());
+        assertEquals(7L, d.getNanopubCount());
+    }
+
+    /**
      * A registry answering with an error status is down.
      */
     @Test

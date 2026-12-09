@@ -222,8 +222,7 @@ public class MonitorPage extends WebPage {
                 addStatusCell(item, d);
                 item.add(trustStateCell(d, groupLabel).setVisible(section.shows(ServiceKind.Column.TRUST_STATE)));
                 item.add(checksumCell(d, groupLabel).setVisible(section.shows(ServiceKind.Column.CHECKSUM)));
-                item.add(new Label("count", d.getNanopubCountString())
-                        .setVisible(section.shows(ServiceKind.Column.NANOPUB_COUNT)));
+                item.add(countCell(d).setVisible(section.shows(ServiceKind.Column.NANOPUB_COUNT)));
                 item.add(syncCell(d).setVisible(section.shows(ServiceKind.Column.SYNC)));
                 item.add(loaderCell(d).setVisible(section.shows(ServiceKind.Column.LOADER)));
                 addHealthCell(item, d);
@@ -256,7 +255,8 @@ public class MonitorPage extends WebPage {
     }
 
     /**
-     * Add the service cell: the shortened URL linking to the service, the test chip and the version.
+     * Add the service cell: the shortened URL linking to the service, the chips saying what is
+     * special about the instance, and the version.
      *
      * @param item the row
      * @param d    the instance
@@ -267,6 +267,12 @@ public class MonitorPage extends WebPage {
         urlLink.add(new Label("url", ServiceCells.shortUrl(d.getServiceId())));
         item.add(urlLink);
         item.add(new Label("testchip", "TEST").setVisible(d.isTestInstance()));
+        // One chip for both: a directory is always read-only, which its tooltip says.
+        Label modeChip = new Label("modechip", d.isDirectory() ? "DIRECTORY" : "READ-ONLY");
+        modeChip.add(AttributeModifier.replace("title", d.isDirectory()
+                ? "A read-only directory: it lists stores and serves each one as a registry of its own"
+                : "Read-only: it serves a fixed set of nanopublications, takes no new ones and computes no trust state"));
+        item.add(modeChip.setVisible(d.isReadOnly()));
         item.add(new Label("version", "v" + d.getVersion()).setVisible(d.getVersion() != null));
     }
 
@@ -283,7 +289,9 @@ public class MonitorPage extends WebPage {
     }
 
     /**
-     * Build a registry's setting and trust state cell.
+     * Build a registry's setting and trust state cell. A read-only registry computes no trust
+     * state, so the cell says that in place of a hash: the one such a registry reports is that of
+     * an empty trust state, and showing it would make it look like a live registry's.
      *
      * @param d          the instance
      * @param groupLabel "consensus", "outlier", or null if not compared with peers
@@ -293,8 +301,8 @@ public class MonitorPage extends WebPage {
         WebMarkupContainer cell = new WebMarkupContainer("trust");
         cell.add(new Label("setting", ServiceCells.formatSetting(d.getOriginalSetting(), d.getCurrentSetting())));
         // The hash the registry is compared by, which is what the pill next to it is about.
-        String hash = d.getComparableTrustHashShort();
-        Label hashLabel = new Label("trust-hash", hash.isEmpty() ? "no trust state" : hash);
+        String hash = d.isReadOnly() ? "" : d.getComparableTrustHashShort();
+        Label hashLabel = new Label("trust-hash", d.isReadOnly() ? "read-only" : hash.isEmpty() ? "no trust state" : hash);
         if (!hash.isEmpty()) {
             hashLabel.add(AttributeModifier.append("class", "mono"));
         }
@@ -314,6 +322,31 @@ public class MonitorPage extends WebPage {
         WebMarkupContainer cell = new WebMarkupContainer("checksum");
         cell.add(new Label("checksum-hash", d.getLoadedNanopubChecksumShort()));
         cell.add(groupPill("checksum-group", groupLabel));
+        return cell;
+    }
+
+    /**
+     * Build the nanopub count cell. For a directory the count is that of its largest store, which
+     * is comparable to a live registry's because stores can overlap. The lines below say how many
+     * stores there are, how many of them do not answer, and what their counts add up to.
+     *
+     * @param d the instance
+     * @return the cell
+     */
+    private static Component countCell(ServerData d) {
+        WebMarkupContainer cell = new WebMarkupContainer("count");
+        // Written straight into the cell, which thereby stays empty when there is no count: the
+        // narrow layout leaves empty cells out.
+        cell.add(new Label("count-value", d.getNanopubCountString()).setRenderBodyOnly(true));
+        Label stores = new Label("count-stores", d.getStoresString());
+        if (d.hasUnavailableStores()) {
+            stores.add(AttributeModifier.append("class", "text-bad"));
+        }
+        cell.add(stores.setVisible(d.isDirectory() && d.getStoreCount() != null));
+        Label sum = new Label("count-sum", d.getNanopubCountSumString());
+        sum.add(AttributeModifier.replace("title",
+                "The stores' counts added up: a nanopublication in several stores is counted once for each"));
+        cell.add(sum.setVisible(d.isDirectory() && !d.getNanopubCountSumString().isEmpty()));
         return cell;
     }
 

@@ -85,6 +85,60 @@ class ServerDataTest {
     }
 
     /**
+     * A directory with stores that do not answer is degraded without counting as a failure.
+     */
+    @Test
+    void aDegradedDirectoryIsNoFailure() {
+        registry.setStoreCounts(3, 1, 200L);
+        registry.reportTestSuccess(5);
+        registry.reportDegraded();
+
+        assertEquals("DEGRADED", registry.getStatusString());
+        assertEquals(1.0f, registry.getSuccessRatio());
+    }
+
+    /**
+     * The stores of a directory are described by their number, which its count is the largest of,
+     * naming those that do not answer.
+     */
+    @Test
+    void theStoresOfADirectoryAreDescribed() {
+        assertEquals("", registry.getStoresString());
+        assertFalse(registry.hasUnavailableStores());
+
+        registry.setStoreCounts(0, 0, 0L);
+        assertEquals("no stores", registry.getStoresString());
+
+        registry.setStoreCounts(1, 0, 100L);
+        assertEquals("in 1 store", registry.getStoresString());
+        assertFalse(registry.hasUnavailableStores());
+
+        registry.setStoreCounts(3, 0, 300L);
+        assertEquals("largest of 3 stores", registry.getStoresString());
+
+        registry.setStoreCounts(3, 2, 100L);
+        assertEquals("largest of 3 stores, 2 unavailable", registry.getStoresString());
+        assertTrue(registry.hasUnavailableStores());
+    }
+
+    /**
+     * The summed count of a directory is shown only when it adds up several stores.
+     */
+    @Test
+    void theSummedCountOfADirectoryIsShownForSeveralStores() {
+        assertEquals("", registry.getNanopubCountSumString());
+
+        registry.setStoreCounts(1, 0, 100L);
+        assertEquals("", registry.getNanopubCountSumString(), "The sum of one store is its count");
+
+        registry.setStoreCounts(2, 2, null);
+        assertEquals("", registry.getNanopubCountSumString());
+
+        registry.setStoreCounts(3, 0, 1234567L);
+        assertEquals("sum " + String.format("%,d", 1234567L), registry.getNanopubCountSumString());
+    }
+
+    /**
      * Hashes and checksums are shortened to twelve characters for display, and unknown ones to nothing.
      */
     @Test

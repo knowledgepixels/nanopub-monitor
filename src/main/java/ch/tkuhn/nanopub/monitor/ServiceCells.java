@@ -33,12 +33,13 @@ final class ServiceCells {
      * Get the CSS class of the status badge.
      *
      * @param status the status, e.g. "OK" or "DOWN"
-     * @return "ok", "warn" for a stalled instance, "idle" for one not seen yet, or "bad"
+     * @return "ok", "warn" for a stalled instance or a degraded directory, "idle" for one not
+     * seen yet, or "bad"
      */
     static String statusClass(String status) {
         return switch (status) {
             case "OK" -> "ok";
-            case "STALLED" -> "warn";
+            case "STALLED", "DEGRADED" -> "warn";
             case "NOT SEEN" -> "idle";
             default -> "bad";
         };

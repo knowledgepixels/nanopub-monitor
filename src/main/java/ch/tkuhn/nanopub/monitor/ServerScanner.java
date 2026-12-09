@@ -498,10 +498,18 @@ public class ServerScanner implements ICode {
                     d.setTrustNetworkHash(presentOrNull(headerValue(resp, "Nanopub-Registry-Trust-Network-Hash")));
                     d.setNanopubCount(parseLongOrNull(headerValue(resp, "Nanopub-Registry-Nanopub-Count")));
                     d.setTestInstance("true".equalsIgnoreCase(headerValue(resp, "Nanopub-Registry-Test-Instance")));
+                    // A directory of stores is read-only by nature, whether or not it says so.
+                    boolean directory = "true".equalsIgnoreCase(headerValue(resp, "Nanopub-Registry-Directory"));
+                    d.setDirectory(directory);
+                    d.setReadOnly(directory || "true".equalsIgnoreCase(headerValue(resp, "Nanopub-Registry-Read-Only")));
+                    d.setStoreCounts(null, null, null);
                     try (Reader r = new InputStreamReader(resp.getEntity().getContent())) {
                         JsonObject body = JsonParser.parseReader(r).getAsJsonObject();
                         d.setCurrentSetting(jsonString(body, "currentSetting"));
                         d.setOriginalSetting(jsonString(body, "originalSetting"));
+                        if (directory) {
+                            readStores(body, d);
+                        }
                     } catch (Exception ex) {
                         logger.info("Could not parse registry JSON body for server '{}': {}", d.getServiceId(), ex.getMessage());
                     }
@@ -510,6 +518,11 @@ public class ServerScanner implements ICode {
                         d.reportTestFailure("STATUS: " + (headerStatus == null ? "missing" : headerStatus));
                     } else {
                         d.reportTestSuccess(watch.getTime());
+                        // The directory answers, so this is no failure of its own; it overrides
+                        // the status only after the success is recorded, as a stall does.
+                        if (d.hasUnavailableStores()) {
+                            d.reportDegraded();
+                        }
                     }
                 }
             } catch (Exception ex) {
@@ -669,6 +682,47 @@ public class ServerScanner implements ICode {
                 HttpClientUtils.closeQuietly(resp);
             }
         }
+    }
+
+    /**
+     * Record what a directory's info says about its stores: how many it lists, how many of them
+     * do not answer, and the nanopublication counts of the others: the largest one as the
+     * directory's count, and their sum, in which a nanopublication held by several stores is
+     * counted once for each. Info without a list of stores leaves all of this unknown.
+     *
+     * @param body the directory's info
+     * @param d    the server data to update
+     */
+    static void readStores(JsonObject body, ServerData d) {
+        if (!body.has("stores") || !body.get("stores").isJsonArray()) {
+            return;
+        }
+        int stores = 0;
+        int unavailable = 0;
+        Long largest = null;
+        long sum = 0;
+        for (JsonElement el : body.getAsJsonArray("stores")) {
+            stores++;
+            if (!el.isJsonObject()) {
+                continue;
+            }
+            JsonObject store = el.getAsJsonObject();
+            if ("unavailable".equalsIgnoreCase(jsonString(store, "status"))) {
+                unavailable++;
+            }
+            Long count = parseLongOrNull(jsonString(store, "nanopubCount"));
+            if (count != null) {
+                largest = largest == null ? count : Math.max(largest, count);
+                sum += count;
+            }
+        }
+        // Stores can overlap, so the largest count is what the directory surely serves, and the
+        // sum what it serves at most. Unknown if no store reports a count; nothing if it lists none.
+        if (stores == 0) {
+            largest = 0L;
+        }
+        d.setStoreCounts(stores, unavailable, largest == null ? null : sum);
+        d.setNanopubCount(largest);
     }
 
     private static boolean wasSuccessful(HttpResponse resp) {
