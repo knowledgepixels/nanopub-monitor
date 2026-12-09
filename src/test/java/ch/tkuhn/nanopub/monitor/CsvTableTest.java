@@ -47,7 +47,7 @@ class CsvTableTest {
                 "Original Setting", "Trust State Hash", "Hash Group", "Loaded Nanopub Checksum", "Nanopub Count",
                 "Registry Nanopub Count", "Sync Lag", "Loader Age (s)", "OK Ratio", "Resp Time", "Dist",
                 "Last Seen OK", "IP Address", "Region", "Server Location", "Trust Network Hash", "Read Only",
-                "Directory", "Store Count", "Unavailable Stores"}, rows.get(0));
+                "Directory", "Store Count", "Unavailable Stores", "Nanopub Count Sum"}, rows.get(0));
     }
 
     /**
@@ -75,7 +75,7 @@ class CsvTableTest {
         assertArrayEquals(new String[]{"https://registry.helsinki.example.org/", REGISTRY_TYPE, "1.4.0", "true",
                 "OK", "RAcurrent", "RAoriginal", "hash-1", "consensus", "", "42", "", "", "", "1.0", "30",
                 String.valueOf(sd.getDistanceInKm()), MonitorPage.formatDate(sd.getLastSeenDate()), "192.0.2.20",
-                "Europe", "Helsinki, Finland", "network-1", "", "", "", ""}, row);
+                "Europe", "Helsinki, Finland", "network-1", "", "", "", "", ""}, row);
     }
 
     /**
@@ -90,7 +90,7 @@ class CsvTableTest {
         ServerData sd = sl.getServerData(service);
         sd.setReadOnly(true);
         sd.setDirectory(true);
-        sd.setStoreCounts(3, 1);
+        sd.setStoreCounts(3, 1, 150000L);
         sd.setNanopubCount(110000L);
         sd.reportTestSuccess(30);
         sd.reportDegraded();
@@ -100,8 +100,8 @@ class CsvTableTest {
         assertEquals("DEGRADED", row[4]);
         assertEquals("", row[8], "A directory is in no hash group");
         assertEquals("110000", row[10]);
-        assertArrayEquals(new String[]{"true", "true", "3", "1"}, Arrays.copyOfRange(row, 22, 26));
-        assertEquals(26, row.length);
+        assertArrayEquals(new String[]{"true", "true", "3", "1", "150000"}, Arrays.copyOfRange(row, 22, 27));
+        assertEquals(27, row.length);
     }
 
     /**
@@ -117,7 +117,7 @@ class CsvTableTest {
 
         assertArrayEquals(new String[]{"https://nanodash.example.org/", NANODASH_TYPE, "", "", "NOT SEEN", "", "",
                 "", "", "", "", "", "", "", "", "", "", "", "unknown IP", "unknown region",
-                "unknown city, unknown country", "", "", "", "", ""}, row);
+                "unknown city, unknown country", "", "", "", "", "", ""}, row);
     }
 
     /**

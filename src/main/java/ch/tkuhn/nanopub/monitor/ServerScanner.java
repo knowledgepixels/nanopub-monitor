@@ -502,7 +502,7 @@ public class ServerScanner implements ICode {
                     boolean directory = "true".equalsIgnoreCase(headerValue(resp, "Nanopub-Registry-Directory"));
                     d.setDirectory(directory);
                     d.setReadOnly(directory || "true".equalsIgnoreCase(headerValue(resp, "Nanopub-Registry-Read-Only")));
-                    d.setStoreCounts(null, null);
+                    d.setStoreCounts(null, null, null);
                     try (Reader r = new InputStreamReader(resp.getEntity().getContent())) {
                         JsonObject body = JsonParser.parseReader(r).getAsJsonObject();
                         d.setCurrentSetting(jsonString(body, "currentSetting"));
@@ -686,9 +686,9 @@ public class ServerScanner implements ICode {
 
     /**
      * Record what a directory's info says about its stores: how many it lists, how many of them
-     * do not answer, and how many nanopublications the others hold in total. A nanopublication
-     * held by several stores is counted once for each. Info without a list of stores leaves all
-     * of this unknown.
+     * do not answer, and the nanopublication counts of the others: the largest one as the
+     * directory's count, and their sum, in which a nanopublication held by several stores is
+     * counted once for each. Info without a list of stores leaves all of this unknown.
      *
      * @param body the directory's info
      * @param d    the server data to update
@@ -699,7 +699,8 @@ public class ServerScanner implements ICode {
         }
         int stores = 0;
         int unavailable = 0;
-        long nanopubs = 0;
+        Long largest = null;
+        long sum = 0;
         for (JsonElement el : body.getAsJsonArray("stores")) {
             stores++;
             if (!el.isJsonObject()) {
@@ -711,11 +712,17 @@ public class ServerScanner implements ICode {
             }
             Long count = parseLongOrNull(jsonString(store, "nanopubCount"));
             if (count != null) {
-                nanopubs += count;
+                largest = largest == null ? count : Math.max(largest, count);
+                sum += count;
             }
         }
-        d.setStoreCounts(stores, unavailable);
-        d.setNanopubCount(nanopubs);
+        // Stores can overlap, so the largest count is what the directory surely serves, and the
+        // sum what it serves at most. Unknown if no store reports a count; nothing if it lists none.
+        if (stores == 0) {
+            largest = 0L;
+        }
+        d.setStoreCounts(stores, unavailable, largest == null ? null : sum);
+        d.setNanopubCount(largest);
     }
 
     private static boolean wasSuccessful(HttpResponse resp) {

@@ -48,6 +48,7 @@ public class ServerData implements Serializable {
     private boolean directory;
     private Integer storeCount;
     private Integer unavailableStoreCount;
+    private Long nanopubCountSum;
     private String version;
 
     int countSuccess = 0;
@@ -659,14 +660,28 @@ public class ServerData implements Serializable {
     }
 
     /**
+     * Get the nanopublication counts of this directory's stores added up, or null if unknown or
+     * not a directory. Stores can overlap, so a nanopublication in several of them is counted
+     * once for each: the directory serves between {@link #getNanopubCount()}, the largest
+     * store's count, and this many distinct nanopublications.
+     *
+     * @return the summed count, or null
+     */
+    public Long getNanopubCountSum() {
+        return nanopubCountSum;
+    }
+
+    /**
      * Set what a directory reports about its stores.
      *
      * @param storeCount            the number of stores it lists, or null if unknown
      * @param unavailableStoreCount how many of them do not answer, or null if unknown
+     * @param nanopubCountSum       their nanopublication counts added up, or null if unknown
      */
-    public void setStoreCounts(Integer storeCount, Integer unavailableStoreCount) {
+    public void setStoreCounts(Integer storeCount, Integer unavailableStoreCount, Long nanopubCountSum) {
         this.storeCount = storeCount;
         this.unavailableStoreCount = unavailableStoreCount;
+        this.nanopubCountSum = nanopubCountSum;
     }
 
     /**
@@ -679,16 +694,34 @@ public class ServerData implements Serializable {
     }
 
     /**
-     * Describe the stores of a directory, or "" if their number is unknown.
+     * Describe the stores of a directory, which its nanopublication count is the largest of, or ""
+     * if their number is unknown.
      *
-     * @return e.g. "in 1 store", "in 3 stores" or "in 3 stores, 1 unavailable"
+     * @return e.g. "in 1 store", "largest of 3 stores" or "largest of 3 stores, 1 unavailable"
      */
     public String getStoresString() {
         if (storeCount == null) {
             return "";
         }
-        String stores = "in " + storeCount + (storeCount == 1 ? " store" : " stores");
+        String stores = switch (storeCount) {
+            case 0 -> "no stores";
+            case 1 -> "in 1 store";
+            default -> "largest of " + storeCount + " stores";
+        };
         return hasUnavailableStores() ? stores + ", " + unavailableStoreCount + " unavailable" : stores;
+    }
+
+    /**
+     * Describe the summed nanopublication count of a directory with several stores, or "" if it
+     * has fewer or the sum is unknown: with one store, the sum is that store's count.
+     *
+     * @return e.g. "sum 196,370"
+     */
+    public String getNanopubCountSumString() {
+        if (storeCount == null || storeCount < 2 || nanopubCountSum == null) {
+            return "";
+        }
+        return "sum " + String.format("%,d", nanopubCountSum);
     }
 
     /**

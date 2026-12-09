@@ -453,7 +453,8 @@ class ServerScannerProbeTest {
     }
 
     /**
-     * A directory reports how many stores it lists and how many nanopublications they hold together.
+     * A directory reports how many stores it lists, and counts the nanopublications of its largest
+     * store, keeping the sum of all its stores' counts apart: stores can overlap.
      */
     @Test
     void aDirectoryReportsItsStores() {
@@ -474,7 +475,8 @@ class ServerScannerProbeTest {
         assertTrue(d.isReadOnly());
         assertEquals(2, d.getStoreCount());
         assertEquals(0, d.getUnavailableStoreCount());
-        assertEquals(110000L, d.getNanopubCount());
+        assertEquals(109487L, d.getNanopubCount());
+        assertEquals(110000L, d.getNanopubCountSum());
         assertNull(d.getTrustStateHash());
         assertNull(d.getCurrentSetting());
     }
@@ -490,8 +492,27 @@ class ServerScannerProbeTest {
 
         assertTrue(d.isReadOnly());
         assertEquals(0, d.getStoreCount());
-        assertEquals(0L, d.getNanopubCount());
+        assertEquals(0L, d.getNanopubCount(), "A directory without stores serves no nanopublications");
+        assertEquals(0L, d.getNanopubCountSum());
         assertEquals("OK", d.getStatusString());
+    }
+
+    /**
+     * A directory none of whose stores answers has an unknown count, rather than none.
+     */
+    @Test
+    void aDirectoryWithoutAnsweringStoresHasAnUnknownCount() {
+        reply("/registry.json", 200, Map.of("Nanopub-Registry-Directory", "true"),
+                "{\"stores\": [{\"name\": \"aa\", \"status\": \"unavailable\"},"
+                + "{\"name\": \"bb\", \"status\": \"unavailable\"}]}");
+
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+
+        assertEquals("DEGRADED", d.getStatusString());
+        assertEquals(2, d.getStoreCount());
+        assertEquals(2, d.getUnavailableStoreCount());
+        assertNull(d.getNanopubCount());
+        assertNull(d.getNanopubCountSum());
     }
 
     /**
@@ -514,6 +535,7 @@ class ServerScannerProbeTest {
         assertEquals(2, d.getStoreCount());
         assertEquals(1, d.getUnavailableStoreCount());
         assertEquals(100L, d.getNanopubCount());
+        assertEquals(100L, d.getNanopubCountSum());
     }
 
     /**
@@ -530,6 +552,7 @@ class ServerScannerProbeTest {
         assertNull(d.getStoreCount());
         assertNull(d.getUnavailableStoreCount());
         assertNull(d.getNanopubCount());
+        assertNull(d.getNanopubCountSum());
     }
 
     /**
@@ -538,9 +561,11 @@ class ServerScannerProbeTest {
     @Test
     void aRegistryThatStopsBeingADirectoryForgetsItsStores() {
         reply("/registry.json", 200, Map.of("Nanopub-Registry-Directory", "true"),
-                "{\"stores\": [{\"name\": \"aa\", \"status\": \"unavailable\"}]}");
+                "{\"stores\": [{\"name\": \"aa\", \"status\": \"ready\", \"nanopubCount\": 5},"
+                + "{\"name\": \"bb\", \"status\": \"unavailable\"}]}");
         ServerData d = probe("/registry", REGISTRY_TYPE);
         assertEquals("DEGRADED", d.getStatusString());
+        assertEquals(5L, d.getNanopubCountSum());
 
         reply("/registry.json", 200, Map.of("Nanopub-Registry-Nanopub-Count", "7"), "{}");
         scanner.testServer(client, d);
@@ -549,6 +574,7 @@ class ServerScannerProbeTest {
         assertFalse(d.isDirectory());
         assertFalse(d.isReadOnly());
         assertNull(d.getStoreCount());
+        assertNull(d.getNanopubCountSum());
         assertEquals(7L, d.getNanopubCount());
     }
 

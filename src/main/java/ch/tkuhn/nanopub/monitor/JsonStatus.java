@@ -83,6 +83,7 @@ public class JsonStatus implements SerializableSupplier<IResource> {
             s.put("directory", sd.isDirectory());
             s.put("storeCount", sd.getStoreCount());
             s.put("unavailableStoreCount", sd.getUnavailableStoreCount());
+            s.put("nanopubCountSum", sd.getNanopubCountSum());
             s.put("status", sd.getStatusString());
             s.put("currentSetting", sd.getCurrentSetting());
             s.put("originalSetting", sd.getOriginalSetting());

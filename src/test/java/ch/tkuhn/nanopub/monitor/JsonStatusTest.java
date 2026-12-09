@@ -78,6 +78,8 @@ class JsonStatusTest {
         assertTrue(entry.containsKey("storeCount"));
         assertNull(entry.get("storeCount"));
         assertNull(entry.get("unavailableStoreCount"));
+        assertTrue(entry.containsKey("nanopubCountSum"));
+        assertNull(entry.get("nanopubCountSum"));
     }
 
     /**
@@ -92,7 +94,7 @@ class JsonStatusTest {
         ServerData sd = sl.getServerData(service);
         sd.setReadOnly(true);
         sd.setDirectory(true);
-        sd.setStoreCounts(3, 1);
+        sd.setStoreCounts(3, 1, 150000L);
         sd.setNanopubCount(110000L);
         sd.setCurrentSetting("RAsetting");
         sd.setTrustStateHash("hash-empty");
@@ -106,6 +108,7 @@ class JsonStatusTest {
         assertEquals(3, entry.get("storeCount"));
         assertEquals(1, entry.get("unavailableStoreCount"));
         assertEquals(110000L, entry.get("nanopubCount"));
+        assertEquals(150000L, entry.get("nanopubCountSum"));
         assertEquals("DEGRADED", entry.get("status"));
         assertNull(entry.get("hashGroup"));
     }

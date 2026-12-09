@@ -184,7 +184,7 @@ class MonitorPageTest {
         ServerData directory = tracked("https://a.example.org/", REGISTRY_TYPE);
         directory.setReadOnly(true);
         directory.setDirectory(true);
-        directory.setStoreCounts(3, 1);
+        directory.setStoreCounts(3, 1, 150000L);
         directory.setNanopubCount(110000L);
         directory.reportTestSuccess(20);
         directory.reportDegraded();
@@ -207,6 +207,7 @@ class MonitorPageTest {
         tester.assertLabel(REGISTRY_ROWS + "0:trust:trust-hash", "hash-live-01");
         tester.assertLabel(REGISTRY_ROWS + "0:trust:trust-group", "consensus");
         tester.assertInvisible(REGISTRY_ROWS + "0:count:count-stores");
+        tester.assertInvisible(REGISTRY_ROWS + "0:count:count-sum");
 
         tester.assertLabel(REGISTRY_ROWS + "1:urllink:url", "a.example.org");
         tester.assertLabel(REGISTRY_ROWS + "1:modechip", "DIRECTORY");
@@ -215,7 +216,8 @@ class MonitorPageTest {
         tester.assertLabel(REGISTRY_ROWS + "1:trust:trust-hash", "read-only");
         tester.assertInvisible(REGISTRY_ROWS + "1:trust:trust-group");
         tester.assertLabel(REGISTRY_ROWS + "1:count:count-value", String.format("%,d", 110000L));
-        tester.assertLabel(REGISTRY_ROWS + "1:count:count-stores", "in 3 stores, 1 unavailable");
+        tester.assertLabel(REGISTRY_ROWS + "1:count:count-stores", "largest of 3 stores, 1 unavailable");
+        tester.assertLabel(REGISTRY_ROWS + "1:count:count-sum", "sum " + String.format("%,d", 150000L));
 
         tester.assertLabel(REGISTRY_ROWS + "2:urllink:url", "b.example.org");
         tester.assertLabel(REGISTRY_ROWS + "2:modechip", "READ-ONLY");
@@ -224,6 +226,7 @@ class MonitorPageTest {
         tester.assertLabel(REGISTRY_ROWS + "2:trust:trust-hash", "read-only");
         tester.assertInvisible(REGISTRY_ROWS + "2:trust:trust-group");
         tester.assertInvisible(REGISTRY_ROWS + "2:count:count-stores");
+        tester.assertInvisible(REGISTRY_ROWS + "2:count:count-sum");
 
         tester.assertLabel("tablecontainer:summary:0:ok", "2");
         tester.assertLabel("tablecontainer:summary:0:attention:attention-count", "1 need attention");

@@ -326,8 +326,9 @@ public class MonitorPage extends WebPage {
     }
 
     /**
-     * Build the nanopub count cell. For a directory the count is the sum over its stores, and the
-     * line below says how many stores that is and how many of them do not answer.
+     * Build the nanopub count cell. For a directory the count is that of its largest store, which
+     * is comparable to a live registry's because stores can overlap. The lines below say how many
+     * stores there are, how many of them do not answer, and what their counts add up to.
      *
      * @param d the instance
      * @return the cell
@@ -342,6 +343,10 @@ public class MonitorPage extends WebPage {
             stores.add(AttributeModifier.append("class", "text-bad"));
         }
         cell.add(stores.setVisible(d.isDirectory() && d.getStoreCount() != null));
+        Label sum = new Label("count-sum", d.getNanopubCountSumString());
+        sum.add(AttributeModifier.replace("title",
+                "The stores' counts added up: a nanopublication in several stores is counted once for each"));
+        cell.add(sum.setVisible(d.isDirectory() && !d.getNanopubCountSumString().isEmpty()));
         return cell;
     }
 
