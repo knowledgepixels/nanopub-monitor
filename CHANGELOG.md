@@ -1,3 +1,34 @@
+## [1.12.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.11.0...nanopub-monitor-1.12.0) (2026-12-09)
+
+### Features
+
+* show read-only registries and store directories as what they are ([a47ac7a](https://github.com/knowledgepixels/nanopub-monitor/commit/a47ac7a07f3759d1c0269048d2eb3eb5efc52f12)), closes [#124](https://github.com/knowledgepixels/nanopub-monitor/issues/124)
+
+### Dependency updates
+
+* **core-deps:** update dependency org.nanopub:nanopub to v1.100.0 ([0664783](https://github.com/knowledgepixels/nanopub-monitor/commit/0664783581b110ce56b376331b27309689394ae0))
+* **core-deps:** update dependency org.nanopub:nanopub to v1.102.1 ([d4fd704](https://github.com/knowledgepixels/nanopub-monitor/commit/d4fd704ca7afff752fb72bc1b9f4bd1149f33af6))
+* **core-deps:** update dependency org.nanopub:nanopub to v1.103.0 ([8f499da](https://github.com/knowledgepixels/nanopub-monitor/commit/8f499da18f8521529a3f2a5111520a47a6339f6d))
+* **deps:** update tomcat docker tag to v11.0.30 ([e838907](https://github.com/knowledgepixels/nanopub-monitor/commit/e8389074725bc1447f300c304491d58298a14285))
+
+### Bug Fixes
+
+* count a directory by its largest store and show the sum apart ([c6c4fff](https://github.com/knowledgepixels/nanopub-monitor/commit/c6c4fffc37ed7a301d807ff4c9bb6a2dcaa21597))
+
+### Build and continuous integration
+
+* **deps:** lock file maintenance ([2caf057](https://github.com/knowledgepixels/nanopub-monitor/commit/2caf057ccdbf407cd55dee8344e976347ed29a6d))
+* **deps:** revert the lock file maintenance of [#98](https://github.com/knowledgepixels/nanopub-monitor/issues/98) ([7cbf7a0](https://github.com/knowledgepixels/nanopub-monitor/commit/7cbf7a0992d7810075d0c61d8d5a27457264561e))
+* **deps:** update actions/setup-node action to v7.2.0 ([4f80512](https://github.com/knowledgepixels/nanopub-monitor/commit/4f80512e2e5da8ba41d06f6038c361f59b6e9b5b))
+* **deps:** update dependency com.google.cloud.tools:jib-maven-plugin to v3.5.3 ([c3849e0](https://github.com/knowledgepixels/nanopub-monitor/commit/c3849e070347c24e526944d814352849a136cf3d))
+* **deps:** update dependency node to v24.23.0 ([d9c8d04](https://github.com/knowledgepixels/nanopub-monitor/commit/d9c8d04c13e33e773c2e4d5ab537c07cc45ddc6f))
+* **deps:** update dependency org.eclipse.jetty.ee11:jetty-ee11-maven-plugin to v12.1.16 ([c684e59](https://github.com/knowledgepixels/nanopub-monitor/commit/c684e5942bae23de32ad065acecd549106d4c933))
+* **deps:** update the base image of the released container to tomcat 11.0.30 ([ea9662c](https://github.com/knowledgepixels/nanopub-monitor/commit/ea9662c40ea8fca30af2cce2a6670e044445ae9d)), closes [#110](https://github.com/knowledgepixels/nanopub-monitor/issues/110)
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([e92fc6c](https://github.com/knowledgepixels/nanopub-monitor/commit/e92fc6c3cb8144756cc7630b25f3377c1d5ad33b))
+
 ## [1.11.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.10.0...nanopub-monitor-1.11.0) (2026-11-28)
 
 ### Features
