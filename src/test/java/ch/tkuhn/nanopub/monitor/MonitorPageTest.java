@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Date;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -75,8 +76,36 @@ class MonitorPageTest {
 
         tester.assertLabel("counts:server-count", "0");
         tester.assertLabel("counts:server-ip-count", "0");
+        tester.assertInvisible("counts:nanopubs");
         tester.assertVisible("map");
         assertEquals(0, ((ListView<?>) tester.getComponentFromLastRenderedPage("tablecontainer:sections")).size());
+    }
+
+    /**
+     * The headline tells how many nanopublications the services hold, and how many of them at
+     * least are unique where some might be duplicates.
+     */
+    @Test
+    void theHeadlineCountsTheNanopublications() {
+        TestServers.serverList(
+                TestServers.service("https://a.example.org/", REGISTRY_TYPE),
+                TestServers.service("https://stores.example.org/", REGISTRY_TYPE));
+        tracked("https://a.example.org/", REGISTRY_TYPE).setNanopubCount(1000L);
+
+        render();
+
+        tester.assertLabel("counts:nanopubs:nanopub-total", String.format("%,d", 1000L));
+        tester.assertInvisible("counts:nanopubs:nanopub-unique-note");
+
+        ServerData directory = tracked("https://stores.example.org/", REGISTRY_TYPE);
+        directory.setReadOnly(true);
+        directory.setDirectory(true);
+        directory.setStoreNanopubCounts(Map.of("checksum-aa", 1471012L, "checksum-bb", 98185L));
+
+        render();
+
+        tester.assertLabel("counts:nanopubs:nanopub-total", String.format("%,d", 1570197L));
+        tester.assertLabel("counts:nanopubs:nanopub-unique-note:nanopub-unique", String.format("%,d", 1471012L));
     }
 
     /**

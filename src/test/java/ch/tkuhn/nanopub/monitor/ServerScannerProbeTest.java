@@ -428,6 +428,7 @@ class ServerScannerProbeTest {
         assertFalse(d.isReadOnly());
         assertFalse(d.isDirectory());
         assertNull(d.getStoreCount());
+        assertNull(d.getStoreChecksum(), "A live registry holds no fixed store");
     }
 
     /**
@@ -439,7 +440,8 @@ class ServerScannerProbeTest {
                 "Nanopub-Registry-Status", "ready",
                 "Nanopub-Registry-Read-Only", "true",
                 "Nanopub-Registry-Trust-State-Hash", "hash-of-an-empty-trust-state",
-                "Nanopub-Registry-Nanopub-Count", "4200"),
+                "Nanopub-Registry-Nanopub-Count", "4200",
+                "Nanopub-Registry-Store-Checksum", "checksum-of-the-store"),
                 "{\"currentSetting\": \"RAcurrent\", \"isReadOnly\": true}");
 
         ServerData d = probe("/registry", REGISTRY_TYPE);
@@ -449,6 +451,7 @@ class ServerScannerProbeTest {
         assertFalse(d.isDirectory());
         assertNull(d.getStoreCount());
         assertEquals(4200L, d.getNanopubCount());
+        assertEquals("checksum-of-the-store", d.getStoreChecksum());
         assertEquals("RAcurrent", d.getCurrentSetting());
     }
 
@@ -464,7 +467,7 @@ class ServerScannerProbeTest {
                 "Nanopub-Registry-Read-Only", "true",
                 "Nanopub-Registry-Directory", "true"),
                 "{\"status\": \"ready\", \"isReadOnly\": true, \"isDirectory\": true, \"stores\": ["
-                + "{\"name\": \"aa\", \"status\": \"ready\", \"nanopubCount\": 109487},"
+                + "{\"name\": \"aa\", \"status\": \"ready\", \"storeChecksum\": \"checksum-aa\", \"nanopubCount\": 109487},"
                 + "{\"name\": \"bb\", \"status\": \"ready\", \"nanopubCount\": 513}]}");
 
         ServerData d = probe("/registry", REGISTRY_TYPE);
@@ -477,6 +480,8 @@ class ServerScannerProbeTest {
         assertEquals(0, d.getUnavailableStoreCount());
         assertEquals(109487L, d.getNanopubCount());
         assertEquals(110000L, d.getNanopubCountSum());
+        assertEquals(Map.of("checksum-aa", 109487L, d.getServiceId() + "#2", 513L), d.getStoreNanopubCounts(),
+                "A store is known by its checksum, or else by where it is");
         assertNull(d.getTrustStateHash());
         assertNull(d.getCurrentSetting());
     }
@@ -575,6 +580,7 @@ class ServerScannerProbeTest {
         assertFalse(d.isReadOnly());
         assertNull(d.getStoreCount());
         assertNull(d.getNanopubCountSum());
+        assertTrue(d.getStoreNanopubCounts().isEmpty());
         assertEquals(7L, d.getNanopubCount());
     }
 

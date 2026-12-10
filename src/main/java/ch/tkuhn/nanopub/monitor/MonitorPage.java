@@ -65,6 +65,7 @@ public class MonitorPage extends WebPage {
                 return distinctServerIpCount() + "";
             }
         }));
+        counts.add(nanopubTotal());
         add(counts);
 
         final WebMarkupContainer tableContainer = new WebMarkupContainer("tablecontainer");
@@ -446,6 +447,46 @@ public class MonitorPage extends WebPage {
             return "";
         }
         return dateFormat.format(date);
+    }
+
+    /**
+     * Build the part of the headline that tells how many nanopublications the services hold, and
+     * how many of them at least are unique where they might include duplicates. Hidden while no
+     * service reports a count.
+     *
+     * @return the headline part
+     */
+    private static Component nanopubTotal() {
+        IModel<NanopubTotal> total = new LoadableDetachableModel<>() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected NanopubTotal load() {
+                return NanopubTotal.of(ServerList.get().getServerData());
+            }
+        };
+        WebMarkupContainer part = new WebMarkupContainer("nanopubs", total) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected void onConfigure() {
+                super.onConfigure();
+                setVisible(total.getObject() != null);
+            }
+        };
+        part.add(new Label("nanopub-total", () -> String.format("%,d", total.getObject().total())));
+        WebMarkupContainer unique = new WebMarkupContainer("nanopub-unique-note") {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            protected void onConfigure() {
+                super.onConfigure();
+                setVisible(total.getObject() != null && total.getObject().mightIncludeDuplicates());
+            }
+        };
+        unique.add(new Label("nanopub-unique", () -> String.format("%,d", total.getObject().atLeastUnique())));
+        part.add(unique);
+        return part;
     }
 
     /**

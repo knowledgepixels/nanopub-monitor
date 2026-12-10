@@ -25,7 +25,10 @@
   <h1>Nanopub Monitor</h1>
   <p class="counts" wicket:id="counts">
     <strong wicket:id="server-count"></strong> nanopub services
-    running on approximately <strong wicket:id="server-ip-count"></strong> distinct servers
+    running on approximately <strong wicket:id="server-ip-count"></strong> distinct servers<span wicket:id="nanopubs"
+      title="The live registries count once, by the largest count among them, as do the legacy nanopub servers, and each store counts once, however many directories serve it. Test instances and query services are left out. A nanopublication held by several of these is counted once for each.">,
+    holding <strong wicket:id="nanopub-total"></strong> nanopublications<span wicket:id="nanopub-unique-note">
+    (of which at least <strong wicket:id="nanopub-unique"></strong> unique)</span></span>
   </p>
 </header>
 
