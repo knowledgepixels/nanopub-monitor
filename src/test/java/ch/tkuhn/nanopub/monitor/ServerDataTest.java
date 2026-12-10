@@ -98,8 +98,8 @@ class ServerDataTest {
     }
 
     /**
-     * The stores of a directory are described by their number, which its count is the largest of,
-     * naming those that do not answer.
+     * The stores of a directory are described where its count does not already say it, naming
+     * those that do not answer.
      */
     @Test
     void theStoresOfADirectoryAreDescribed() {
@@ -114,11 +114,14 @@ class ServerDataTest {
         assertFalse(registry.hasUnavailableStores());
 
         registry.setStoreCounts(3, 0, 300L);
-        assertEquals("largest of 3 stores", registry.getStoresString());
+        assertEquals("", registry.getStoresString(), "The summed count and the largest store say enough");
 
         registry.setStoreCounts(3, 2, 100L);
-        assertEquals("largest of 3 stores, 2 unavailable", registry.getStoresString());
+        assertEquals("2 of 3 stores unavailable", registry.getStoresString());
         assertTrue(registry.hasUnavailableStores());
+
+        registry.setStoreCounts(3, 3, null);
+        assertEquals("3 stores, 3 unavailable", registry.getStoresString());
     }
 
     /**
@@ -126,16 +129,20 @@ class ServerDataTest {
      */
     @Test
     void theSummedCountOfADirectoryIsShownForSeveralStores() {
+        assertFalse(registry.hasSummedCount());
         assertEquals("", registry.getNanopubCountSumString());
 
         registry.setStoreCounts(1, 0, 100L);
-        assertEquals("", registry.getNanopubCountSumString(), "The sum of one store is its count");
+        assertFalse(registry.hasSummedCount(), "The sum of one store is its count");
+        assertEquals("", registry.getNanopubCountSumString());
 
         registry.setStoreCounts(2, 2, null);
+        assertFalse(registry.hasSummedCount());
         assertEquals("", registry.getNanopubCountSumString());
 
         registry.setStoreCounts(3, 0, 1234567L);
-        assertEquals("sum " + String.format("%,d", 1234567L), registry.getNanopubCountSumString());
+        assertTrue(registry.hasSummedCount());
+        assertEquals(String.format("%,d", 1234567L), registry.getNanopubCountSumString());
     }
 
     /**

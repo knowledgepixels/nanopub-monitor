@@ -326,27 +326,36 @@ public class MonitorPage extends WebPage {
     }
 
     /**
-     * Build the nanopub count cell. For a directory the count is that of its largest store, which
-     * is comparable to a live registry's because stores can overlap. The lines below say how many
-     * stores there are, how many of them do not answer, and what their counts add up to.
+     * Build the nanopub count cell. For a directory with several stores the count is their counts
+     * added up, which can include duplicates because stores can overlap, with the largest store's
+     * count below it. Further lines say how many stores there are where that is not clear, and how
+     * many of them do not answer.
      *
      * @param d the instance
      * @return the cell
      */
     private static Component countCell(ServerData d) {
         WebMarkupContainer cell = new WebMarkupContainer("count");
+        boolean summed = d.isDirectory() && d.hasSummedCount();
         // Written straight into the cell, which thereby stays empty when there is no count: the
         // narrow layout leaves empty cells out.
-        cell.add(new Label("count-value", d.getNanopubCountString()).setRenderBodyOnly(true));
+        String count = summed ? d.getNanopubCountSumString() : d.getNanopubCountString();
+        cell.add(new Label("count-value", count).setRenderBodyOnly(true));
+        Label duplicates = new Label("count-duplicates", "might include duplicates");
+        duplicates.add(AttributeModifier.replace("title",
+                "The stores' counts added up: a nanopublication in several stores is counted once for each"));
+        cell.add(duplicates.setVisible(summed));
+        Label largest = new Label("count-largest", "largest store: " + d.getNanopubCountString());
+        if (summed) {
+            largest.add(AttributeModifier.replace("title", "The largest of the " + d.getStoreCount()
+                    + " stores: the directory serves at least this many distinct nanopublications"));
+        }
+        cell.add(largest.setVisible(summed));
         Label stores = new Label("count-stores", d.getStoresString());
         if (d.hasUnavailableStores()) {
             stores.add(AttributeModifier.append("class", "text-bad"));
         }
-        cell.add(stores.setVisible(d.isDirectory() && d.getStoreCount() != null));
-        Label sum = new Label("count-sum", d.getNanopubCountSumString());
-        sum.add(AttributeModifier.replace("title",
-                "The stores' counts added up: a nanopublication in several stores is counted once for each"));
-        cell.add(sum.setVisible(d.isDirectory() && !d.getNanopubCountSumString().isEmpty()));
+        cell.add(stores.setVisible(d.isDirectory() && !d.getStoresString().isEmpty()));
         return cell;
     }
 
