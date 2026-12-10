@@ -694,34 +694,46 @@ public class ServerData implements Serializable {
     }
 
     /**
-     * Describe the stores of a directory, which its nanopublication count is the largest of, or ""
-     * if their number is unknown.
+     * Whether this directory's count is shown as the sum of several stores' counts.
      *
-     * @return e.g. "in 1 store", "largest of 3 stores" or "largest of 3 stores, 1 unavailable"
+     * @return true if it lists at least two stores and their summed count is known
+     */
+    public boolean hasSummedCount() {
+        return storeCount != null && storeCount >= 2 && nanopubCountSum != null;
+    }
+
+    /**
+     * Describe the stores of a directory where its count does not already say it, or "" if their
+     * number is unknown. With a summed count, only stores that do not answer are mentioned.
+     *
+     * @return e.g. "in 1 store", "3 stores, 1 unavailable" or "1 of 3 stores unavailable"
      */
     public String getStoresString() {
         if (storeCount == null) {
             return "";
         }
+        if (hasSummedCount()) {
+            return hasUnavailableStores() ? unavailableStoreCount + " of " + storeCount + " stores unavailable" : "";
+        }
         String stores = switch (storeCount) {
             case 0 -> "no stores";
             case 1 -> "in 1 store";
-            default -> "largest of " + storeCount + " stores";
+            default -> storeCount + " stores";
         };
         return hasUnavailableStores() ? stores + ", " + unavailableStoreCount + " unavailable" : stores;
     }
 
     /**
-     * Describe the summed nanopublication count of a directory with several stores, or "" if it
-     * has fewer or the sum is unknown: with one store, the sum is that store's count.
+     * Format the summed nanopublication count of a directory with several stores, or "" if it has
+     * fewer or the sum is unknown: with one store, the sum is that store's count.
      *
-     * @return e.g. "sum 196,370"
+     * @return e.g. "1,569,197"
      */
     public String getNanopubCountSumString() {
-        if (storeCount == null || storeCount < 2 || nanopubCountSum == null) {
+        if (!hasSummedCount()) {
             return "";
         }
-        return "sum " + String.format("%,d", nanopubCountSum);
+        return String.format("%,d", nanopubCountSum);
     }
 
     /**
