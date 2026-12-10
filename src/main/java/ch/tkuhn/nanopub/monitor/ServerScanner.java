@@ -28,7 +28,9 @@ import java.io.Reader;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -503,6 +505,8 @@ public class ServerScanner implements ICode {
                     d.setDirectory(directory);
                     d.setReadOnly(directory || "true".equalsIgnoreCase(headerValue(resp, "Nanopub-Registry-Read-Only")));
                     d.setStoreCounts(null, null, null);
+                    d.setStoreNanopubCounts(Map.of());
+                    d.setStoreChecksum(presentOrNull(headerValue(resp, "Nanopub-Registry-Store-Checksum")));
                     try (Reader r = new InputStreamReader(resp.getEntity().getContent())) {
                         JsonObject body = JsonParser.parseReader(r).getAsJsonObject();
                         d.setCurrentSetting(jsonString(body, "currentSetting"));
@@ -701,6 +705,7 @@ public class ServerScanner implements ICode {
         int unavailable = 0;
         Long largest = null;
         long sum = 0;
+        Map<String, Long> counts = new HashMap<>();
         for (JsonElement el : body.getAsJsonArray("stores")) {
             stores++;
             if (!el.isJsonObject()) {
@@ -714,6 +719,10 @@ public class ServerScanner implements ICode {
             if (count != null) {
                 largest = largest == null ? count : Math.max(largest, count);
                 sum += count;
+                // The checksum identifies the content, wherever the store is served; a store
+                // without one can only be told apart by where it is.
+                String checksum = presentOrNull(jsonString(store, "storeChecksum"));
+                counts.put(checksum != null ? checksum : d.getServiceId() + "#" + stores, count);
             }
         }
         // Stores can overlap, so the largest count is what the directory surely serves, and the
@@ -722,6 +731,7 @@ public class ServerScanner implements ICode {
             largest = 0L;
         }
         d.setStoreCounts(stores, unavailable, largest == null ? null : sum);
+        d.setStoreNanopubCounts(counts);
         d.setNanopubCount(largest);
     }
 

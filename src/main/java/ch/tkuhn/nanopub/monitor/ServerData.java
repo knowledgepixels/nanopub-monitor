@@ -49,6 +49,8 @@ public class ServerData implements Serializable {
     private Integer storeCount;
     private Integer unavailableStoreCount;
     private Long nanopubCountSum;
+    private Map<String, Long> storeNanopubCounts = Map.of();
+    private String storeChecksum;
     private String version;
 
     int countSuccess = 0;
@@ -682,6 +684,45 @@ public class ServerData implements Serializable {
         this.storeCount = storeCount;
         this.unavailableStoreCount = unavailableStoreCount;
         this.nanopubCountSum = nanopubCountSum;
+    }
+
+    /**
+     * Get the nanopublication counts of this directory's stores that report one, each under what
+     * identifies the store's content, so that a store served by several directories can be counted
+     * once.
+     *
+     * @return the counts by store, empty if not a directory or none is known
+     */
+    public Map<String, Long> getStoreNanopubCounts() {
+        return storeNanopubCounts;
+    }
+
+    /**
+     * Set the nanopublication counts of this directory's stores.
+     *
+     * @param storeNanopubCounts the counts by what identifies each store's content
+     */
+    public void setStoreNanopubCounts(Map<String, Long> storeNanopubCounts) {
+        this.storeNanopubCounts = Map.copyOf(storeNanopubCounts);
+    }
+
+    /**
+     * Get the checksum of what this read-only registry serves, which identifies its content, or
+     * null if it reports none: a live registry does not.
+     *
+     * @return the store checksum, or null
+     */
+    public String getStoreChecksum() {
+        return storeChecksum;
+    }
+
+    /**
+     * Set the checksum of what this read-only registry serves.
+     *
+     * @param storeChecksum the store checksum, or null
+     */
+    public void setStoreChecksum(String storeChecksum) {
+        this.storeChecksum = storeChecksum;
     }
 
     /**
