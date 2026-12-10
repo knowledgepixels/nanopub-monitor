@@ -1,3 +1,21 @@
+## [1.13.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.12.0...nanopub-monitor-1.13.0) (2026-12-10)
+
+### Features
+
+* count the nanopublications of all services in the headline ([85777a2](https://github.com/knowledgepixels/nanopub-monitor/commit/85777a2733fc140e2a7453d770cb75df3897694c))
+
+### Bug Fixes
+
+* show a directory's summed count first, with its largest store below ([de02fa1](https://github.com/knowledgepixels/nanopub-monitor/commit/de02fa106ffe43f7653e887adc4bf6ad831827ed))
+
+### Build and continuous integration
+
+* **deps:** update dependency node to v24.24.0 ([2e144e4](https://github.com/knowledgepixels/nanopub-monitor/commit/2e144e4e88cd1b6cae01795c0a022a04511977b1))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([4bb7e3d](https://github.com/knowledgepixels/nanopub-monitor/commit/4bb7e3d71642ead5440c221d5f0fb254b0b1c19a))
+
 ## [1.12.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.11.0...nanopub-monitor-1.12.0) (2026-12-09)
 
 ### Features
