@@ -17,7 +17,9 @@ You can find instances of the Nanopub Monitor here:
 
 - `/` - the status page, with one row per monitored service
 - `/.json` - the same data as JSON, for machine consumption (this is what the
-  [nanopub-router](https://github.com/knowledgepixels/nanopub-router) reads)
+  [nanopub-router](https://github.com/knowledgepixels/nanopub-router) reads). Its `lastScanCompletedAt` is the time
+  the last scan of all services finished, and so how old the statuses are; `generatedAt` is merely the time of the
+  request. It is `null` until the first scan has finished.
 - `/.csv` - the same data as CSV
 
 Every response carries a `Nanopub-Monitor-Version` header naming the running version.
@@ -31,6 +33,10 @@ but also means a restart starts the statistics from scratch.
 
 A service drops off the list once the network has stopped announcing it for ten minutes, for example because
 the nanopublication that introduced it was retracted.
+
+Anybody can announce a service, so the monitor is careful about what it requests: it tests services at public
+addresses only, and follows at most ten redirects, each of which has to lead to a public address too. A service
+announced at a private or local address shows as `INACCESSIBLE`.
 
 It needs no configuration to run:
 
@@ -80,6 +86,9 @@ about:
   lookups go to the third-party service [ip-api.com](https://ip-api.com/), over plain HTTP, and send it the host names
   of the monitored servers. Set it to `false` on a host with restricted outbound access, or to keep those addresses to
   yourself, and switch `NANOPUB_MONITOR_SHOW_MAP` off along with it.
+- `NANOPUB_MONITOR_PROBE_PRIVATE_ADDRESSES` - whether to test services at private and local addresses as well
+  (default `false`). Only for a monitor that watches a network of your own; leave it off on the public network, where
+  anybody can announce a service.
 
 The defaults of all settings live in
 [conf.properties](src/main/resources/ch/tkuhn/nanopub/monitor/conf.properties), and each can also be overridden by a

@@ -64,12 +64,18 @@ public class JsonStatus implements SerializableSupplier<IResource> {
      * Describes the monitor and every server it tracks, in the shape the JSON export serializes.
      *
      * @param sl the server list to describe
-     * @return the status, with the monitor version, the generation time and one entry per server
+     * @return the status, with the monitor version, the generation time, the time the last scan
+     * finished and one entry per server
      */
     static Map<String, Object> statusOf(ServerList sl) {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("monitorVersion", MonitorVersion.get());
         root.put("generatedAt", java.time.Instant.now().toString());
+        // "generatedAt" is the time of the request, and so always recent. This is how old the
+        // statuses below really are: null until the first scan has finished, and standing
+        // still if the scanner does.
+        Long lastScan = ServerScanner.getLastScanCompletedAt();
+        root.put("lastScanCompletedAt", lastScan == null ? null : java.time.Instant.ofEpochMilli(lastScan).toString());
 
         List<Map<String, Object>> servers = new ArrayList<>();
         for (ServerData sd : sl.getSortedServerData()) {

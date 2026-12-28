@@ -97,8 +97,6 @@ public class MonitorPage extends WebPage {
             }
 
         });
-
-        ServerScanner.initDaemon();
     }
 
     /**
@@ -194,7 +192,12 @@ public class MonitorPage extends WebPage {
             @Override
             protected void populateItem(ListItem<NanopubService> item) {
                 NanopubService type = item.getModelObject();
-                item.add(AttributeModifier.replace("href", type.getTypeIri().stringValue()));
+                // Type IRIs come from the announcements as they are, so only an HTTP(S) one
+                // becomes a link.
+                String href = ServiceCells.linkTarget(type.getTypeIri().stringValue());
+                if (href != null) {
+                    item.add(AttributeModifier.replace("href", href));
+                }
                 item.add(new Label("type-label", type.getTypeLabel()));
             }
         };
@@ -263,7 +266,8 @@ public class MonitorPage extends WebPage {
      * @param d    the instance
      */
     private static void addServiceCell(ListItem<ServerData> item, ServerData d) {
-        ExternalLink urlLink = new ExternalLink("urllink", d.getServiceId());
+        // Without a link target the URL is shown as text; see typeLinks() for why.
+        ExternalLink urlLink = new ExternalLink("urllink", ServiceCells.linkTarget(d.getServiceId()));
         urlLink.add(AttributeModifier.replace("title", d.getServiceId()));
         urlLink.add(new Label("url", ServiceCells.shortUrl(d.getServiceId())));
         item.add(urlLink);

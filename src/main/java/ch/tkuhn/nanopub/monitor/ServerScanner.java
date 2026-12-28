@@ -11,10 +11,14 @@ import org.apache.http.HttpResponse;
 import org.apache.http.client.HttpClient;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
+import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.client.utils.HttpClientUtils;
+import org.apache.http.config.ConnectionConfig;
+import org.apache.http.config.MessageConstraints;
+import org.apache.http.conn.DnsResolver;
+import org.apache.http.impl.conn.SystemDefaultDnsResolver;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
-import org.apache.http.util.EntityUtils;
 import org.apache.wicket.util.thread.ICode;
 import org.apache.wicket.util.thread.Task;
 import org.nanopub.extra.server.NanopubServerUtils;
@@ -22,7 +26,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.io.Closeable;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.time.Duration;
@@ -32,10 +39,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Predicate;
 
 /**
@@ -45,12 +57,59 @@ public class ServerScanner implements ICode {
 
     private static ServerScanner singleton;
     private static Task scanTask;
+    private static ScheduledExecutorService watchdog;
     private static Random random = new Random();
     private static volatile boolean daemonEnabled = true;
+    private static volatile Long lastScanCompletedAt;
 
     /**
-     * Allow or prevent {@link #initDaemon()} from starting the scanner daemon. Rendering a page
-     * starts the daemon, so tests that render one switch it off to stay off the network.
+     * How long the scanner daemon may show no sign of life before it is restarted, on top of
+     * the time it rests between two scans.
+     */
+    static final long RESTART_AFTER_MS = 10 * 60 * 1000;
+
+    /**
+     * How long a single probe may take from its request to the end of its response. The connect
+     * and socket timeouts only limit the wait for the connection and for each read, so a server
+     * that keeps sending, however slowly, would otherwise hold a scanner worker for as long as
+     * it likes. Far above what a healthy service needs, which answers within a second or two.
+     */
+    static final long PROBE_DEADLINE_MS = 30 * 1000;
+
+    /**
+     * How much of a response body a probe reads at most. The largest body a probe reads in full
+     * is a registry directory's info, with about 1 to 2 kB for each store it lists, so this
+     * leaves room for a directory of around a thousand stores; all others are far smaller.
+     */
+    static final int MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+    /**
+     * How many redirects a probe follows; the client's own default is 50. A working service
+     * sends more than one might expect: a Nanodash behind a proxy has been seen to send four
+     * in a row (to its page with a version number, by plain http, back to https, and on to
+     * the next version), so three was too few. Every hop has to lead to a public address,
+     * so this only limits how long a chain can keep a probe busy.
+     */
+    static final int MAX_REDIRECTS = 10;
+
+    /**
+     * How long a value a server reports about itself (version, hash, setting, status) may be;
+     * anything beyond is cut off. These values are kept, shown on the page and exported. The
+     * longest real ones are hashes and setting URIs, of well under a hundred characters.
+     */
+    static final int MAX_REPORTED_LENGTH = 200;
+
+    /**
+     * The longest response header line and the largest number of headers a probe accepts, as
+     * the HTTP client would otherwise read headers of any size into memory.
+     */
+    private static final int MAX_HEADER_LINE_LENGTH = 16 * 1024;
+    private static final int MAX_HEADER_COUNT = 200;
+
+    /**
+     * Allow or prevent {@link #initDaemon()} from starting the scanner daemon. Starting the
+     * application starts the daemon, so tests that start it switch the daemon off to stay off
+     * the network.
      *
      * @param enabled false to make {@link #initDaemon()} do nothing
      */
@@ -59,18 +118,35 @@ public class ServerScanner implements ICode {
     }
 
     /**
-     * Initialize and start the server scanner daemon if not already running.
-     * If the existing daemon has not shown signs of life for 10 minutes, it will be restarted.
+     * Initialize and start the server scanner daemon if not already running, together with a
+     * watchdog that restarts it if it has not shown signs of life for 10 minutes.
      */
     public static void initDaemon() {
+        ensureRunning(System.currentTimeMillis());
+    }
+
+    /**
+     * Start the scanner daemon unless it is running, or restart it if it has shown no sign of
+     * life for {@link #RESTART_AFTER_MS}. Synchronized, so that concurrent callers cannot start
+     * several scanners.
+     *
+     * @param now the current time, in milliseconds since the epoch
+     */
+    static synchronized void ensureRunning(long now) {
         if (!daemonEnabled) {
             return;
         }
         if (singleton != null) {
-            if (singleton.aliveAtTime + 10 * 60 * 1000 < System.currentTimeMillis()) {
+            // The scanner shows no sign of life while it rests between two scans either, which
+            // the watchdog, checking every minute, must not take for a scanner that is stuck.
+            long restMs = MonitorConf.get().getScanFreq() * 1000L;
+            if (singleton.aliveAtTime + restMs + RESTART_AFTER_MS < now) {
                 singleton.logger.info("Server-scanner daemon has shown no sign of life for over 10 minutes (last alive at {}); restarting it", new Date(singleton.aliveAtTime));
-                singleton = null;
+                // Stop the old scanner for good, rather than leaving its threads and its
+                // connections behind, stuck wherever they were.
                 scanTask.interrupt();
+                singleton.shutdown();
+                singleton = null;
             } else {
                 return;
             }
@@ -79,51 +155,343 @@ public class ServerScanner implements ICode {
         scanTask.setDaemon(true);
         singleton = new ServerScanner();
         scanTask.run(Duration.ofSeconds(MonitorConf.get().getScanFreq()), singleton);
+        if (watchdog == null) {
+            // Checks on the scanner every minute, whether or not anybody looks at the page.
+            watchdog = Executors.newSingleThreadScheduledExecutor(r -> daemonThread(r, "server-scanner-watchdog"));
+            watchdog.scheduleWithFixedDelay(ServerScanner::checkDaemon, 1, 1, TimeUnit.MINUTES);
+        }
+    }
+
+    private static void checkDaemon() {
+        try {
+            initDaemon();
+        } catch (RuntimeException ex) {
+            // An exception would end the schedule, and with it the watchdog.
+            LoggerFactory.getLogger(ServerScanner.class).error("Could not check on the server-scanner daemon", ex);
+        }
+    }
+
+    /**
+     * Stop the scanner daemon and its watchdog, if they are running.
+     */
+    static synchronized void stopDaemon() {
+        if (watchdog != null) {
+            watchdog.shutdownNow();
+            watchdog = null;
+        }
+        if (singleton != null) {
+            scanTask.interrupt();
+            singleton.shutdown();
+            singleton = null;
+        }
+    }
+
+    /**
+     * Get the scanner the daemon is running.
+     *
+     * @return the scanner, or null if the daemon is not running
+     */
+    static synchronized ServerScanner current() {
+        return singleton;
+    }
+
+    /**
+     * Get the time the last full scan cycle finished: every server on the list was probed. A
+     * time that lies far back means the statuses are stale, whatever they say.
+     *
+     * @return the time in milliseconds since the epoch, or null if no cycle has finished yet
+     */
+    static Long getLastScanCompletedAt() {
+        return lastScanCompletedAt;
+    }
+
+    private static Thread daemonThread(Runnable r, String name) {
+        Thread t = new Thread(r, name);
+        t.setDaemon(true);
+        return t;
     }
 
     private Logger logger = LoggerFactory.getLogger(ServerScanner.class);
-    private long aliveAtTime;
+    private volatile long aliveAtTime;
+    private final DnsResolver dnsResolver;
+    private final long probeDeadlineMs;
+    private final ScheduledThreadPoolExecutor deadlines;
+    private volatile CloseableHttpClient client;
+    private volatile ExecutorService workers;
+    private volatile boolean shutDown;
 
     /**
      * Creates a scanner that logs to its own class logger until {@link #run(Logger)} hands it the task's.
      */
     ServerScanner() {
+        this(configuredResolver(MonitorConf.get().probePrivateAddresses()), PROBE_DEADLINE_MS);
+    }
+
+    /**
+     * The resolver for the hosts to probe: the one that refuses addresses that are not public,
+     * unless the monitor is set up to watch a network of its own.
+     *
+     * @param probePrivateAddresses the 'probe-private-addresses' setting
+     * @return the resolver
+     */
+    static DnsResolver configuredResolver(boolean probePrivateAddresses) {
+        return probePrivateAddresses ? SystemDefaultDnsResolver.INSTANCE : PublicAddressResolver.INSTANCE;
+    }
+
+    /**
+     * Creates a scanner that resolves hosts and limits its probes as given.
+     *
+     * @param dnsResolver     how to resolve the hosts to probe; outside of tests, the resolver
+     *                        that refuses addresses that are not public
+     * @param probeDeadlineMs how long a single probe may take, in milliseconds
+     */
+    ServerScanner(DnsResolver dnsResolver, long probeDeadlineMs) {
+        this.dnsResolver = dnsResolver;
+        this.probeDeadlineMs = probeDeadlineMs;
+        deadlines = new ScheduledThreadPoolExecutor(1, r -> daemonThread(r, "server-scanner-deadlines"));
+        deadlines.setRemoveOnCancelPolicy(true);
         stillAlive();
     }
 
     @Override
     public void run(Logger logger) {
         this.logger = logger;
+        if (shutDown) {
+            return;
+        }
         logger.info("Starting nanopub server scan cycle");
         ServerList.get().refresh();
         stillAlive();
+        // Looked up here and by the workers below, and never while answering a web request.
+        ServerList.get().refreshMonitorIpInfo();
         // A fresh client per cycle, so each probe's response time includes setting up the
         // connection, as it always has. Closing it at the end closes every connection it opened;
         // an abandoned client keeps them until it is garbage-collected, which left thousands of
         // sockets in CLOSE_WAIT (#103).
-        CloseableHttpClient c = newHttpClient();
+        CloseableHttpClient c = newHttpClient(dnsResolver);
+        client = c;
         try {
+            if (shutDown) {
+                return;
+            }
             discoverTestInstances(candidate -> isTestInstance(c, candidate));
             stillAlive();
             logger.debug("Server list refreshed: {} servers known, beginning tests", ServerList.get().getServerCount());
             testServers(c);
         } finally {
             HttpClientUtils.closeQuietly(c);
+            client = null;
         }
+    }
+
+    /**
+     * Stop this scanner for good: end the probes that are under way by closing their
+     * connections, and stop its threads. Used when the daemon is stopped or replaced.
+     */
+    void shutdown() {
+        shutDown = true;
+        HttpClientUtils.closeQuietly(client);
+        ExecutorService w = workers;
+        if (w != null) {
+            w.shutdownNow();
+        }
+        deadlines.shutdownNow();
+    }
+
+    /**
+     * Whether {@link #shutdown()} has stopped this scanner.
+     *
+     * @return true if it has been shut down
+     */
+    boolean isShutDown() {
+        return shutDown;
     }
 
     /**
      * Creates the HTTP client a scan cycle probes the servers with. The caller closes it when
      * the cycle is over.
      *
-     * @return a client with the scanner's connect and socket timeouts
+     * @return a client with the scanner's connect and socket timeouts, which connects to public
+     * addresses only
      */
     static CloseableHttpClient newHttpClient() {
+        return newHttpClient(PublicAddressResolver.INSTANCE);
+    }
+
+    /**
+     * Creates the HTTP client a scan cycle probes the servers with, resolving hosts as given.
+     * The URLs it requests are announced by anybody, so it follows a few redirects at most,
+     * and it limits the size of the response headers it reads. Redirects are followed because
+     * a service that sends one (http to https, a missing slash) works for its users, and
+     * showing it as down would take it out of the router's choice. Where a redirect leads is
+     * resolved by the same resolver as the announced URL, on every hop, so a redirect cannot
+     * reach an address that an announced URL could not.
+     *
+     * @param dnsResolver how to resolve the hosts to probe
+     * @return a client with the scanner's connect and socket timeouts
+     */
+    static CloseableHttpClient newHttpClient(DnsResolver dnsResolver) {
         RequestConfig requestConfig = RequestConfig.custom()
                 .setConnectTimeout(10 * 1000)
                 .setSocketTimeout(15 * 1000)
+                .setMaxRedirects(MAX_REDIRECTS)
                 .build();
-        return HttpClientBuilder.create().setDefaultRequestConfig(requestConfig).build();
+        ConnectionConfig connectionConfig = ConnectionConfig.custom()
+                .setMessageConstraints(MessageConstraints.custom()
+                        .setMaxLineLength(MAX_HEADER_LINE_LENGTH)
+                        .setMaxHeaderCount(MAX_HEADER_COUNT)
+                        .build())
+                .build();
+        return HttpClientBuilder.create()
+                .setDefaultRequestConfig(requestConfig)
+                .setDefaultConnectionConfig(connectionConfig)
+                .setDnsResolver(dnsResolver)
+                .build();
+    }
+
+    /**
+     * The time limit of one probe. The request that is run under it is aborted once the time
+     * is up, which closes its connection and so ends whatever read the probe is waiting on.
+     */
+    private final class Deadline implements AutoCloseable {
+
+        private final ScheduledFuture<?> timer = deadlines.schedule(this::pass, probeDeadlineMs, TimeUnit.MILLISECONDS);
+        private HttpRequestBase request;
+        private boolean passed;
+
+        /**
+         * Run a request that is aborted when the time is up.
+         *
+         * @param c       the HTTP client to run it with
+         * @param request the request
+         * @return the response
+         * @throws IOException if the request fails, or the time is up
+         */
+        HttpResponse execute(HttpClient c, HttpRequestBase request) throws IOException {
+            synchronized (this) {
+                if (passed) {
+                    throw new IOException("The probe ran out of time");
+                }
+                this.request = request;
+            }
+            return c.execute(request);
+        }
+
+        private void pass() {
+            HttpRequestBase running;
+            synchronized (this) {
+                passed = true;
+                running = request;
+            }
+            if (running != null) {
+                running.abort();
+            }
+        }
+
+        /**
+         * @return true if the time is up
+         */
+        synchronized boolean hasPassed() {
+            return passed;
+        }
+
+        @Override
+        public void close() {
+            timer.cancel(false);
+        }
+    }
+
+    /**
+     * A response body that fails once more than {@link #MAX_BODY_BYTES} have been read from it.
+     * Closing it drops the connection first: closing the HTTP client's own stream reads the
+     * rest of the body, to no end if the server keeps sending.
+     */
+    private static final class BoundedBody extends FilterInputStream {
+
+        private final HttpResponse resp;
+        private long count;
+
+        BoundedBody(HttpResponse resp) throws IOException {
+            super(resp.getEntity().getContent());
+            this.resp = resp;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) {
+                count(1);
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) throws IOException {
+            int n = super.read(b, off, len);
+            if (n > 0) {
+                count(n);
+            }
+            return n;
+        }
+
+        @Override
+        public long skip(long n) throws IOException {
+            long skipped = super.skip(n);
+            count(skipped);
+            return skipped;
+        }
+
+        private void count(long n) throws IOException {
+            count += n;
+            if (count > MAX_BODY_BYTES) {
+                throw new IOException("The response body is larger than " + MAX_BODY_BYTES + " bytes");
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            release(resp);
+            try {
+                super.close();
+            } catch (IOException ex) {
+                // The stream has nothing left to close once its connection is gone.
+            }
+        }
+    }
+
+    /**
+     * Open the body of a response for reading at most {@link #MAX_BODY_BYTES} of it.
+     *
+     * @param resp the response
+     * @return its body
+     * @throws IOException if the body cannot be opened
+     */
+    private static InputStream body(HttpResponse resp) throws IOException {
+        return new BoundedBody(resp);
+    }
+
+    /**
+     * Hand back the connection of a response. A body that was not read to its end is not read
+     * any further: the connection is closed instead, so that a server cannot keep a probe busy
+     * by sending without end.
+     *
+     * @param resp the response, or null if the request got none
+     */
+    private static void release(HttpResponse resp) {
+        if (resp instanceof Closeable closeable) {
+            try {
+                closeable.close();
+            } catch (IOException ex) {
+                // Nothing is left to hand back then.
+            }
+        }
+    }
+
+    /**
+     * Cut off a value a server reports about itself at {@link #MAX_REPORTED_LENGTH}.
+     */
+    private static String truncate(String s) {
+        return s == null || s.length() <= MAX_REPORTED_LENGTH ? s : s.substring(0, MAX_REPORTED_LENGTH);
     }
 
     /**
@@ -169,12 +537,12 @@ public class ServerScanner implements ICode {
      */
     private boolean probeForTestInstance(HttpClient c, String statusUrl, Predicate<HttpResponse> saysTestInstance) {
         logger.debug("Probing {} for a test instance...", statusUrl);
-        try {
-            HttpResponse resp = c.execute(new HttpGet(statusUrl));
+        try (Deadline deadline = new Deadline()) {
+            HttpResponse resp = deadline.execute(c, new HttpGet(statusUrl));
             try {
                 return saysTestInstance.test(resp);
             } finally {
-                EntityUtils.consumeQuietly(resp.getEntity());
+                release(resp);
             }
         } catch (Exception ex) {
             logger.debug("No test instance at '{}': {}", statusUrl, ex.getMessage());
@@ -233,31 +601,51 @@ public class ServerScanner implements ICode {
 
     private void testServers(HttpClient c) {
         int threads = Math.max(1, MonitorConf.get().getScanThreads());
-        ExecutorService pool = Executors.newFixedThreadPool(threads, r -> {
-            Thread t = new Thread(r, "server-scanner-worker");
-            t.setDaemon(true);
-            return t;
-        });
+        ExecutorService pool = Executors.newFixedThreadPool(threads, r -> daemonThread(r, "server-scanner-worker"));
+        workers = pool;
+        List<ServerData> servers = ServerList.get().getServerData();
+        boolean complete = true;
         try {
             List<Future<?>> futures = new ArrayList<>();
-            for (ServerData d : ServerList.get().getServerData()) {
-                futures.add(pool.submit(() -> testServer(c, d)));
+            for (ServerData d : servers) {
+                futures.add(pool.submit(() -> {
+                    d.refreshIpInfo();
+                    testServer(c, d);
+                }));
             }
+            // Each probe ends by its own deadline, so this limit on the whole cycle is never
+            // reached unless something else gets stuck. It is what a cycle takes if every probe
+            // uses up its deadline and every server's location lookup its timeouts as well.
+            long waitUntil = System.currentTimeMillis()
+                    + (servers.size() / threads + 1) * (probeDeadlineMs + ServerData.IP_LOOKUP_LIMIT_MS);
             for (Future<?> f : futures) {
+                if (!complete) {
+                    break;
+                }
                 try {
-                    f.get();
-                } catch (Exception ex) {
-                    logger.error("Unexpected error in server test task (this indicates a bug, since testServer() should catch its own exceptions)", ex);
+                    f.get(Math.max(0, waitUntil - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+                } catch (InterruptedException ex) {
+                    // The daemon is being stopped or restarted.
+                    Thread.currentThread().interrupt();
+                    complete = false;
+                } catch (TimeoutException ex) {
+                    logger.error("Scan cycle is taking too long; giving up on the probes still under way");
+                    complete = false;
+                } catch (ExecutionException ex) {
+                    logger.error("Unexpected error in server test task (this indicates a bug, since testServer() should catch its own exceptions)", ex.getCause());
                 }
             }
         } finally {
-            pool.shutdown();
-            try {
-                pool.awaitTermination(1, TimeUnit.MINUTES);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-            }
+            // Nothing is left to stop after a complete cycle. After one cut short, this drops
+            // the probes not yet started, and closing the client ends those under way.
+            pool.shutdownNow();
+            workers = null;
         }
+        if (!complete || shutDown) {
+            logger.warn("Scan cycle cut short");
+            return;
+        }
+        lastScanCompletedAt = System.currentTimeMillis();
         logger.info("Scan cycle complete: tested {} servers", ServerList.get().getServerCount());
     }
 
@@ -265,12 +653,22 @@ public class ServerScanner implements ICode {
      * Probe one server in the way its service type calls for, and record the outcome and
      * whatever it reports about itself in its server data. Each probe releases its response in
      * a finally block, whether it read the body or not: a response that is not released keeps
-     * its connection leased and open (#103).
+     * its connection leased and open (#103). The probe is cut off once it has taken
+     * {@link #PROBE_DEADLINE_MS}.
      *
      * @param c the HTTP client to probe with
      * @param d the server data to probe and update
      */
     void testServer(HttpClient c, ServerData d) {
+        if (shutDown) {
+            return;
+        }
+        try (Deadline deadline = new Deadline()) {
+            testServer(c, d, deadline);
+        }
+    }
+
+    private void testServer(HttpClient c, ServerData d, Deadline deadline) {
         logger.info("Testing server {}...", d.getServiceId());
         stillAlive();
 //			if (d.hasServiceType(NanopubService.NANOPUB_SERVER_TYPE_IRI)) {
@@ -326,7 +724,7 @@ public class ServerScanner implements ICode {
                 get.setHeader("Accept", "text/csv");
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -334,7 +732,7 @@ public class ServerScanner implements ICode {
                 } else {
                     CSVReader csvReader = null;
                     try {
-                        csvReader = new CSVReader(new BufferedReader(new InputStreamReader(resp.getEntity().getContent())));
+                        csvReader = new CSVReader(new BufferedReader(new InputStreamReader(body(resp))));
                         String[] row = firstDataRow(csvReader);
                         if (row != null && row[0].matches("[0-9]{5,}")) {
                             d.reportTestSuccess(watch.getTime());
@@ -354,7 +752,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceType(NanopubService.LDF_SERVICE_TYPE_IRI) || d.hasServiceType(NanopubService.SIGNED_LDF_SERVICE_TYPE_IRI)) {
             logger.info("Trying to access {}?object=http%3A%2F%2Fwww.nanopub.org%2Fnschema%23Nanopublication...", d.getServiceId());
@@ -364,7 +762,7 @@ public class ServerScanner implements ICode {
                 get.setHeader("Accept", "application/n-quads");
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -372,7 +770,7 @@ public class ServerScanner implements ICode {
                 } else {
                     BufferedReader reader = null;
                     try {
-                        reader = new BufferedReader(new InputStreamReader(resp.getEntity().getContent()));
+                        reader = new BufferedReader(new InputStreamReader(body(resp)));
                         String line = null;
                         int count = 0;
                         while ((line = reader.readLine()) != null) {
@@ -398,7 +796,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceType(NanopubService.SIGNED_SPARQL_SERVICE_TYPE_IRI)) {
             String urlSuffix = "?query=select+%3Fx+where+%7B%3Fx+a+%3Fc%7D+limit+100&format=text%2Fcsv";
@@ -409,7 +807,7 @@ public class ServerScanner implements ICode {
                 get.setHeader("Accept", "text/csv");
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -417,7 +815,7 @@ public class ServerScanner implements ICode {
                 } else {
                     CSVReader csvReader = null;
                     try {
-                        csvReader = new CSVReader(new BufferedReader(new InputStreamReader(resp.getEntity().getContent())));
+                        csvReader = new CSVReader(new BufferedReader(new InputStreamReader(body(resp))));
                         String[] line;
                         int count = 0;
                         while ((csvReader.readNext()) != null) {
@@ -441,7 +839,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceType(NanopubService.NANOPUB_MONITOR_TYPE_IRI)) {
             logger.info("Trying to access {}.csv...", d.getServiceId());
@@ -451,7 +849,7 @@ public class ServerScanner implements ICode {
                 get.setHeader("Accept", "text/csv");
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -460,7 +858,7 @@ public class ServerScanner implements ICode {
                     d.setVersion(headerValue(resp, "Nanopub-Monitor-Version"));
                     CSVReader csvReader = null;
                     try {
-                        csvReader = new CSVReader(new BufferedReader(new InputStreamReader(resp.getEntity().getContent())));
+                        csvReader = new CSVReader(new BufferedReader(new InputStreamReader(body(resp))));
                         String[] row = firstDataRow(csvReader);
                         if (row != null && row[0].startsWith("http")) {
                             d.reportTestSuccess(watch.getTime());
@@ -480,7 +878,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceTypePrefix(NanopubService.NANOPUB_REGISTRY_TYPE_IRI)) {
             logger.info("Probing registry status at {}.json...", d.getServiceId());
@@ -489,7 +887,7 @@ public class ServerScanner implements ICode {
                 HttpGet get = new HttpGet(d.getServiceId() + ".json");
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -507,7 +905,7 @@ public class ServerScanner implements ICode {
                     d.setStoreCounts(null, null, null);
                     d.setStoreNanopubCounts(Map.of());
                     d.setStoreChecksum(presentOrNull(headerValue(resp, "Nanopub-Registry-Store-Checksum")));
-                    try (Reader r = new InputStreamReader(resp.getEntity().getContent())) {
+                    try (Reader r = new InputStreamReader(body(resp))) {
                         JsonObject body = JsonParser.parseReader(r).getAsJsonObject();
                         d.setCurrentSetting(jsonString(body, "currentSetting"));
                         d.setOriginalSetting(jsonString(body, "originalSetting"));
@@ -515,6 +913,11 @@ public class ServerScanner implements ICode {
                             readStores(body, d);
                         }
                     } catch (Exception ex) {
+                        if (deadline.hasPassed()) {
+                            // Not just a body that cannot be read: the server did not get to
+                            // the end of its answer in time, which is a failed test.
+                            throw ex;
+                        }
                         logger.info("Could not parse registry JSON body for server '{}': {}", d.getServiceId(), ex.getMessage());
                     }
                     String headerStatus = headerValue(resp, "Nanopub-Registry-Status");
@@ -533,7 +936,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceTypePrefix(NanopubService.NANOPUB_QUERY_TYPE_IRI)) {
             logger.info("Probing query status at {}...", d.getServiceId());
@@ -542,7 +945,7 @@ public class ServerScanner implements ICode {
                 HttpGet get = new HttpGet(d.getServiceId());
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -577,7 +980,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceType(NanopubService.NANOPUB_SERVER_TYPE_IRI)) {
             logger.info("Probing nanopub-server info at {}...", d.getServiceId());
@@ -587,19 +990,22 @@ public class ServerScanner implements ICode {
                 get.setHeader("Accept", "application/json");
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
                     d.reportTestFailure("DOWN");
                 } else {
-                    try (Reader r = new InputStreamReader(resp.getEntity().getContent())) {
+                    try (Reader r = new InputStreamReader(body(resp))) {
                         JsonObject body = JsonParser.parseReader(r).getAsJsonObject();
                         if (body.has("nextNanopubNo") && !body.get("nextNanopubNo").isJsonNull()) {
                             d.setNanopubCount(body.get("nextNanopubNo").getAsLong());
                         }
                         d.setVersion(jsonString(body, "protocolVersion"));
                     } catch (Exception ex) {
+                        if (deadline.hasPassed()) {
+                            throw ex;
+                        }
                         logger.info("Could not parse nanopub-server JSON body for server '{}': {}", d.getServiceId(), ex.getMessage());
                     }
                     d.reportTestSuccess(watch.getTime());
@@ -608,7 +1014,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceTypePrefix(NanopubService.NANODASH_TYPE_IRI)) {
             logger.info("Probing Nanodash status at {}...", d.getServiceId());
@@ -617,7 +1023,7 @@ public class ServerScanner implements ICode {
                 HttpGet get = new HttpGet(d.getServiceId());
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -630,7 +1036,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else if (d.hasServiceTypePrefix(NanopubService.NANOPUB_ROUTER_TYPE_IRI)) {
             // Probed at /status.json, which answers 200 with a JSON summary for as long as the
@@ -647,7 +1053,7 @@ public class ServerScanner implements ICode {
                 HttpGet get = new HttpGet(statusUrl);
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 // Read before the status check: the router sets the version header on every
                 // response, so a failing instance can still be identified by build.
@@ -662,7 +1068,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         } else {
             logger.info("Trying to access {}...", d.getServiceId());
@@ -671,7 +1077,7 @@ public class ServerScanner implements ICode {
                 HttpGet get = new HttpGet(d.getServiceId());
                 StopWatch watch = new StopWatch();
                 watch.start();
-                resp = c.execute(get);
+                resp = deadline.execute(c, get);
                 watch.stop();
                 if (!wasSuccessful(resp)) {
                     logger.info("Test failed for server '{}'. HTTP code {}", d.getServiceId(), resp.getStatusLine().getStatusCode());
@@ -683,7 +1089,7 @@ public class ServerScanner implements ICode {
                 logger.error("Test failed for server '{}': {}", d.getServiceId(), ex.getMessage(), ex);
                 d.reportTestFailure("INACCESSIBLE");
             } finally {
-                HttpClientUtils.closeQuietly(resp);
+                release(resp);
             }
         }
     }
@@ -742,7 +1148,7 @@ public class ServerScanner implements ICode {
 
     private static String headerValue(HttpResponse resp, String name) {
         Header h = resp.getFirstHeader(name);
-        return h == null ? null : h.getValue();
+        return h == null ? null : truncate(h.getValue());
     }
 
     /**
@@ -772,7 +1178,7 @@ public class ServerScanner implements ICode {
             return null;
         }
         JsonElement el = obj.get(key);
-        return el.isJsonNull() ? null : el.getAsString();
+        return el.isJsonNull() ? null : truncate(el.getAsString());
     }
 
     private void stillAlive() {

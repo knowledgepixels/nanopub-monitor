@@ -66,7 +66,7 @@ public class CsvTable implements SerializableSupplier<IResource> {
             Long rnpc = sd.getRegistryNanopubCount();
             Long lag = sd.getSyncLag();
             Long loaderAge = sd.getLoaderLastSuccessAgeSeconds();
-            w.writeNext(new String[]{
+            w.writeNext(safeCells(new String[]{
                     sd.getServiceId(),
                     sd.getService().getTypeIri().stringValue(),
                     (sd.getVersion() == null ? "" : sd.getVersion()),
@@ -96,7 +96,7 @@ public class CsvTable implements SerializableSupplier<IResource> {
                     (sd.getStoreCount() == null ? "" : sd.getStoreCount().toString()),
                     (sd.getUnavailableStoreCount() == null ? "" : sd.getUnavailableStoreCount().toString()),
                     (sd.getNanopubCountSum() == null ? "" : sd.getNanopubCountSum().toString()),
-            });
+            }));
             rowCount++;
         }
         try {
@@ -107,6 +107,24 @@ public class CsvTable implements SerializableSupplier<IResource> {
         }
         logger.debug("CSV export complete: wrote {} server rows", rowCount);
         return sw.getBuffer().toString();
+    }
+
+    /**
+     * Make the cells of a row safe to open in a spreadsheet. Much of a row is what a server
+     * reports about itself, and a spreadsheet runs a cell that starts with one of these
+     * characters as a formula; a single quote in front makes it take the cell as text.
+     *
+     * @param cells the cells of a row
+     * @return the same cells, those that would be taken as a formula with a single quote in front
+     */
+    static String[] safeCells(String[] cells) {
+        for (int i = 0; i < cells.length; i++) {
+            String cell = cells[i];
+            if (!cell.isEmpty() && "=+-@\t\r".indexOf(cell.charAt(0)) >= 0) {
+                cells[i] = "'" + cell;
+            }
+        }
+        return cells;
     }
 
 }

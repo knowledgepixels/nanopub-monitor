@@ -14,6 +14,7 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.Date;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -28,8 +29,7 @@ public class ServerData implements Serializable {
 
     private NanopubService service;
     private Object info;
-    private ServerIpInfo ipInfo;
-    private long lastIpInfoRetrieval;
+    private String host;
     private Date lastSeenOk;
     private String status = "NOT SEEN";
     private String distanceString = null;
@@ -61,6 +61,14 @@ public class ServerData implements Serializable {
      */
     private static final long IP_INFO_TTL_MS = 10 * 60 * 1000;
 
+    private static final int IP_LOOKUP_TIMEOUT_MS = 10 * 1000;
+
+    /**
+     * How long a lookup at ip-api.com takes at most, unless its answer comes in a trickle: its
+     * connect and its read timeout.
+     */
+    static final long IP_LOOKUP_LIMIT_MS = 2 * IP_LOOKUP_TIMEOUT_MS;
+
     /**
      * Creates a new ServerData instance for the given nanopublication service and optional server info.
      *
@@ -69,25 +77,26 @@ public class ServerData implements Serializable {
      */
     public ServerData(NanopubService service, Object info) {
         this.service = service;
+        this.host = hostOf(service.getServiceIri().stringValue());
         update(info);
     }
 
+    private static String hostOf(String url) {
+        try {
+            return new URI(url).getHost();
+        } catch (URISyntaxException ex) {
+            return null;
+        }
+    }
+
     /**
-     * Update the server info and ensure IP info is loaded.
+     * Update the server info.
      *
      * @param info new server info (might be null)
      */
     public void update(Object info) {
         if (info != null) {
             this.info = info;
-        }
-        ensureIpInfoLoaded();
-    }
-
-    private void ensureIpInfoLoaded() {
-        if (ipInfo == null || System.currentTimeMillis() - lastIpInfoRetrieval >= IP_INFO_TTL_MS) {
-            // (re)load at most every 10 minutes; the actual ip-api.com call is throttled in fetchIpInfo
-            loadIpInfo();
         }
     }
 
@@ -141,24 +150,38 @@ public class ServerData implements Serializable {
     }
 
     /**
-     * Get the IP-based geolocation info of the server.
+     * Get the host of the service URL.
+     *
+     * @return the host name or IP address, or null if the URL names none
+     */
+    String getHost() {
+        return host;
+    }
+
+    /**
+     * Get the IP-based geolocation info of the server, as last looked up by
+     * {@link #refreshIpInfo()}. This never looks anything up itself: it is called while
+     * answering web requests, which must not wait for ip-api.com.
      *
      * @return the ServerIpInfo object (never null; might be empty)
      */
     public ServerIpInfo getIpInfo() {
-        ensureIpInfoLoaded();
-        return ipInfo;
+        return knownIpInfo(host);
     }
 
-    private void loadIpInfo() {
-        lastIpInfoRetrieval = System.currentTimeMillis();
+    /**
+     * Look up the IP-based geolocation info of the server, unless that was done within the last
+     * 10 minutes. Called by the scanner before it probes the server.
+     */
+    void refreshIpInfo() {
+        if (host == null) {
+            return;
+        }
         try {
-            ipInfo = fetchIpInfo(new URI(service.getServiceIri().stringValue()).getHost());
+            // (re)load at most every 10 minutes; the actual ip-api.com call is throttled in fetchIpInfo
+            fetchIpInfo(host);
         } catch (Exception ex) {
             logger.error("Could not load IP info for server '{}'", getServiceId(), ex);
-            if (ipInfo == null) {
-                ipInfo = ServerIpInfo.empty;
-            }
         }
     }
 
@@ -867,6 +890,28 @@ public class ServerData implements Serializable {
     }
 
     /**
+     * Get the geolocation info last looked up for a host, without looking anything up.
+     *
+     * @param host the hostname or IP address, or null
+     * @return the geolocation info (never null; empty if none was obtained yet)
+     */
+    static ServerIpInfo knownIpInfo(String host) {
+        ServerIpInfo known = host == null ? null : ipInfoMap.get(host);
+        return known == null ? ServerIpInfo.empty : known;
+    }
+
+    /**
+     * Forget the geolocation info of all hosts but the given ones, so that hosts that are no
+     * longer monitored do not pile up: anybody can announce any number of them over time.
+     *
+     * @param hosts the hosts to keep the geolocation info of
+     */
+    static void retainIpInfo(Set<String> hosts) {
+        ipInfoMap.keySet().retainAll(hosts);
+        ipInfoFetchedAt.keySet().retainAll(hosts);
+    }
+
+    /**
      * Fetch IP-based geolocation info for the given host using the ip-api.com service.
      * <p>
      * The result is cached per host and the remote service is queried at most once per host
@@ -896,8 +941,8 @@ public class ServerData implements Serializable {
         HttpURLConnection con = null;
         try {
             con = (HttpURLConnection) geoipUrl.openConnection();
-            con.setConnectTimeout(10000);
-            con.setReadTimeout(10000);
+            con.setConnectTimeout(IP_LOOKUP_TIMEOUT_MS);
+            con.setReadTimeout(IP_LOOKUP_TIMEOUT_MS);
             serverIpInfo = new Gson().fromJson(new InputStreamReader(con.getInputStream()), ServerIpInfo.class);
             ipInfoMap.put(host, serverIpInfo);
             logger.debug("Fetched fresh IP info for host '{}'", host);

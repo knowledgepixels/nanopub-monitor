@@ -30,6 +30,17 @@ final class ServiceCells {
     }
 
     /**
+     * Get what a URL shown on the page may link to: the URL itself if it is an HTTP(S) URL.
+     *
+     * @param url the URL of a service or of a service type
+     * @return the URL, or null if it is of another scheme and must not become a link
+     */
+    static String linkTarget(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://") ? url : null;
+    }
+
+    /**
      * Get the CSS class of the status badge.
      *
      * @param status the status, e.g. "OK" or "DOWN"

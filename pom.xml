@@ -205,6 +205,16 @@
               app (welcome page), so you may first want to delete this directory in the base image.
             -->
             <appRoot>/usr/local/tomcat/webapps/ROOT</appRoot>
+            <!--
+              Exit when the Java heap is full, so that the restart policy starts the monitor
+              again instead of leaving it running with dead threads. Set as an environment
+              variable because jib ignores jvmFlags for a WAR, which is started by the base
+              image's own command; and not as JAVA_OPTS, which docker-compose.yml sets and
+              thereby replaces. The Dockerfile, used for local builds, sets the same.
+            -->
+            <environment>
+              <JAVA_TOOL_OPTIONS>-XX:+ExitOnOutOfMemoryError</JAVA_TOOL_OPTIONS>
+            </environment>
           </container>
         </configuration>
       </plugin>

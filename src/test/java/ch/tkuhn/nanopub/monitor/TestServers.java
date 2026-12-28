@@ -109,7 +109,9 @@ final class TestServers {
      */
     private static void locateIfUnknown(String url) {
         String host = URI.create(url).getHost();
-        if (!locatedHosts.contains(host)) {
+        // A located host is unknown again once the server list has dropped its last service
+        // and forgotten where it is.
+        if (!locatedHosts.contains(host) || ServerData.knownIpInfo(host) == ServerIpInfo.empty) {
             ServerData.cacheIpInfo(host, ServerIpInfo.empty);
         }
     }
