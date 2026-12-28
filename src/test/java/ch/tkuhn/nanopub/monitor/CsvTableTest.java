@@ -121,6 +121,44 @@ class CsvTableTest {
     }
 
     /**
+     * What a server reports about itself is not run as a formula by a spreadsheet that opens
+     * the export: a cell that starts like one gets a single quote in front.
+     *
+     * @throws Exception if the CSV cannot be read
+     */
+    @Test
+    void cellsThatWouldRunAsFormulasAreQuoted() throws Exception {
+        NanopubService service = TestServers.service("https://registry.example.org/", REGISTRY_TYPE);
+        ServerList sl = TestServers.serverList(service);
+        ServerData sd = sl.getServerData(service);
+        sd.setVersion("=A1+A2");
+        sd.setCurrentSetting("+1+1");
+        sd.setOriginalSetting("-1+1");
+        sd.setTrustStateHash("@SUM(A1)");
+        sd.setTrustNetworkHash("\t=1+1");
+        sd.setNanopubCount(-5L);
+
+        String[] row = export(sl).get(1);
+
+        assertEquals("https://registry.example.org/", row[0]);
+        assertEquals("'=A1+A2", row[2]);
+        assertEquals("'+1+1", row[5]);
+        assertEquals("'-1+1", row[6]);
+        assertEquals("'@SUM(A1)", row[7]);
+        assertEquals("'-5", row[10]);
+        assertEquals("'\t=1+1", row[21]);
+    }
+
+    /**
+     * Only the cells that start like a formula are changed.
+     */
+    @Test
+    void onlyCellsThatStartLikeAFormulaAreQuoted() {
+        assertArrayEquals(new String[]{"'=1", "'+1", "'-1", "'@x", "'\tx", "'\rx", "", "1.0", "a=b", "OK", "'x"},
+                CsvTable.safeCells(new String[]{"=1", "+1", "-1", "@x", "\tx", "\rx", "", "1.0", "a=b", "OK", "'x"}));
+    }
+
+    /**
      * The singleton serves the export as a resource.
      */
     @Test
