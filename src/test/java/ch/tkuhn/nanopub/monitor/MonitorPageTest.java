@@ -7,6 +7,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -317,6 +318,25 @@ class MonitorPageTest {
         assertTrue(markup.contains("title=\"192.0.2.20\""));
         assertTrue(markup.contains("Last seen OK " + MonitorPage.formatDate(helsinki.getLastSeenDate()) + " · "
                                    + helsinki.getDistanceString() + " from monitor"));
+    }
+
+    /**
+     * A service or a service type whose IRI is not an HTTP(S) one is shown, but not as a link.
+     */
+    @Test
+    void onlyHttpUrlsBecomeLinks() {
+        TestServers.serverList();
+        ServerList.resetTo(List.of(
+                TestServers.service("https://a.example.org/", REGISTRY_TYPE),
+                TestServers.service("javascript:void(0)", "javascript:void(1)//terms/nanopub-script")));
+
+        String markup = render();
+
+        assertTrue(markup.contains("href=\"https://a.example.org/\""), "An HTTP(S) service is a link, in:\n" + markup);
+        assertTrue(markup.contains("href=\"" + REGISTRY_TYPE + "\""), "An HTTP(S) type is a link, in:\n" + markup);
+        assertTrue(markup.contains("nanopub-script"), "The other type is still shown, in:\n" + markup);
+        assertTrue(markup.contains("javascript:void(0)"), "The other service is still shown, in:\n" + markup);
+        assertTrue(!markup.toLowerCase().contains("href=\"javascript:"), "Nothing but HTTP(S) is linked, in:\n" + markup);
     }
 
     /**

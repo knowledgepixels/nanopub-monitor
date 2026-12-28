@@ -6,6 +6,7 @@ import java.util.Date;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ServiceCellsTest {
@@ -14,6 +15,18 @@ class ServiceCellsTest {
     void shortUrlDropsSchemeAndTrailingSlash() {
         assertEquals("registry.knowledgepixels.com", ServiceCells.shortUrl("https://registry.knowledgepixels.com/"));
         assertEquals("example.org/api", ServiceCells.shortUrl("http://example.org/api"));
+    }
+
+    @Test
+    void onlyHttpUrlsMayBecomeLinks() {
+        assertEquals("https://registry.knowledgepixels.com/", ServiceCells.linkTarget("https://registry.knowledgepixels.com/"));
+        assertEquals("http://example.org/api", ServiceCells.linkTarget("http://example.org/api"));
+        assertEquals("HTTPS://EXAMPLE.ORG/", ServiceCells.linkTarget("HTTPS://EXAMPLE.ORG/"));
+        assertNull(ServiceCells.linkTarget("javascript:void(0)"));
+        assertNull(ServiceCells.linkTarget("JavaScript:void(0)//http://example.org/"));
+        assertNull(ServiceCells.linkTarget("data:text/plain,hello"));
+        assertNull(ServiceCells.linkTarget("urn:example:service"));
+        assertNull(ServiceCells.linkTarget(""));
     }
 
     @Test
