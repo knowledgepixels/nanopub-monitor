@@ -1,3 +1,26 @@
+## [1.13.1](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.0...nanopub-monitor-1.13.1) (2026-12-28)
+
+### Dependency updates
+
+* **core-deps:** update dependency org.nanopub:nanopub to v1.109.0 ([59cfd96](https://github.com/knowledgepixels/nanopub-monitor/commit/59cfd96196cf1ce39ac9485ed67415ed962ca5f2))
+
+### Bug Fixes
+
+* exit when out of memory ([5c4c9ac](https://github.com/knowledgepixels/nanopub-monitor/commit/5c4c9acf037772e6b13435bf037fe4e676c490ab))
+* keep spreadsheets from reading exported cells as formulas ([c41009e](https://github.com/knowledgepixels/nanopub-monitor/commit/c41009e28f8138fa242757042c1b041700e500c2))
+* only link to HTTP(S) URLs on the page ([8095cba](https://github.com/knowledgepixels/nanopub-monitor/commit/8095cba87ef7c1e01e259eedda42ae6a545043d2))
+* probe public addresses only, and limit what a probe can take ([eac613b](https://github.com/knowledgepixels/nanopub-monitor/commit/eac613ba91885518916c69d23d75874a8225caef))
+
+### Build and continuous integration
+
+* **deps:** update dependency com.google.cloud.tools:jib-maven-plugin to v3.5.4 ([984fbfa](https://github.com/knowledgepixels/nanopub-monitor/commit/984fbfaa0f2ac645d319e3a29a7aad908d1eccfe))
+* **deps:** update dependency node to v26 ([46c5e4f](https://github.com/knowledgepixels/nanopub-monitor/commit/46c5e4f9499e9e4d756c3a11d6a98235fbe8cd67))
+* **deps:** update dependency org.apache.maven.plugins:maven-surefire-plugin to v3.7.0 ([2bc76c4](https://github.com/knowledgepixels/nanopub-monitor/commit/2bc76c4c21ed52809cf74e964468d76175b04a33))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([6003a9b](https://github.com/knowledgepixels/nanopub-monitor/commit/6003a9bbf08761a14d7f806ba79553262aec91ff))
+
 ## [1.13.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.12.0...nanopub-monitor-1.13.0) (2026-12-10)
 
 ### Features
