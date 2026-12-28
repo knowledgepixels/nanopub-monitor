@@ -202,6 +202,36 @@ class MonitorPageTest {
     }
 
     /**
+     * A registry whose trust calculation is switched off is shown as such, without a trust
+     * hash or a peer label, next to live registries with the same setting.
+     */
+    @Test
+    void registriesWithoutTrustCalculationAreShownAsSuch() {
+        TestServers.serverList(
+                TestServers.service("https://a.example.org/", REGISTRY_TYPE),
+                TestServers.service("https://b.example.org/", REGISTRY_TYPE));
+        ServerData live = tracked("https://a.example.org/", REGISTRY_TYPE);
+        live.setCurrentSetting("RAcurrent0123");
+        live.setTrustStateHash("hash-live-0123456789");
+        live.reportTestSuccess(20);
+        ServerData noCalculation = tracked("https://b.example.org/", REGISTRY_TYPE);
+        noCalculation.setCurrentSetting("RAcurrent0123");
+        noCalculation.setTrustStateHash("hash-of-no-accounts");
+        noCalculation.setTrustCalculationEnabled(false);
+        noCalculation.reportTestSuccess(20);
+
+        render();
+
+        tester.assertLabel(REGISTRY_ROWS + "0:urllink:url", "a.example.org");
+        tester.assertLabel(REGISTRY_ROWS + "0:trust:trust-hash", "hash-live-01");
+        tester.assertLabel(REGISTRY_ROWS + "0:trust:trust-group", "consensus");
+        tester.assertLabel(REGISTRY_ROWS + "1:urllink:url", "b.example.org");
+        tester.assertLabel(REGISTRY_ROWS + "1:status", "OK");
+        tester.assertLabel(REGISTRY_ROWS + "1:trust:trust-hash", "no trust calculation");
+        tester.assertInvisible(REGISTRY_ROWS + "1:trust:trust-group");
+    }
+
+    /**
      * A read-only registry and a directory are shown as what they are: with a chip, without a
      * trust state hash or a peer label, after the live registry, and the directory with its stores.
      */

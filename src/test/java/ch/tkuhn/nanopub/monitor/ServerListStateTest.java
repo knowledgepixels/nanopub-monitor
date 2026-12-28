@@ -154,6 +154,41 @@ class ServerListStateTest {
     }
 
     /**
+     * A registry whose trust calculation is switched off has no say in the consensus of its
+     * setting and gets no label: its hash covers the accounts it was given by hand, not the
+     * trust network of the setting. Here it would otherwise tie with the one live registry.
+     */
+    @Test
+    void registriesWithoutTrustCalculationAreKeptOutOfTheConsensus() {
+        ServerList sl = registries("https://a.example.org/", "https://b.example.org/");
+        ServerData live = report(sl, "https://a.example.org/", "RAsetting", "hash-live");
+        ServerData noCalculation = report(sl, "https://b.example.org/", "RAsetting", "hash-of-no-accounts");
+        noCalculation.setTrustCalculationEnabled(false);
+
+        assertEquals("hash-live", sl.getMajorityTrustStateHashForSetting("RAsetting"));
+        assertEquals("consensus", sl.getHashGroupLabel(live));
+        assertNull(sl.getHashGroupLabel(noCalculation));
+    }
+
+    /**
+     * Once such a registry calculates the trust network again, it is compared like the others.
+     */
+    @Test
+    void aRegistryIsComparedAgainOnceItCalculatesTrust() {
+        ServerList sl = registries("https://a.example.org/", "https://b.example.org/", "https://c.example.org/");
+        ServerData live = report(sl, "https://a.example.org/", "RAsetting", "hash-live");
+        report(sl, "https://b.example.org/", "RAsetting", "hash-live");
+        ServerData other = report(sl, "https://c.example.org/", "RAsetting", "hash-other");
+        other.setTrustCalculationEnabled(false);
+        assertNull(sl.getHashGroupLabel(other));
+
+        other.setTrustCalculationEnabled(true);
+
+        assertEquals("consensus", sl.getHashGroupLabel(live));
+        assertEquals("outlier", sl.getHashGroupLabel(other));
+    }
+
+    /**
      * A setting that only read-only registries name has no consensus at all.
      */
     @Test

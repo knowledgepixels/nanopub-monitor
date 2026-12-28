@@ -905,10 +905,14 @@ public class ServerScanner implements ICode {
                     d.setStoreCounts(null, null, null);
                     d.setStoreNanopubCounts(Map.of());
                     d.setStoreChecksum(presentOrNull(headerValue(resp, "Nanopub-Registry-Store-Checksum")));
+                    // Taken as switched on unless the registry says otherwise: older versions
+                    // do not report it, and neither does an answer that cannot be read.
+                    d.setTrustCalculationEnabled(true);
                     try (Reader r = new InputStreamReader(body(resp))) {
                         JsonObject body = JsonParser.parseReader(r).getAsJsonObject();
                         d.setCurrentSetting(jsonString(body, "currentSetting"));
                         d.setOriginalSetting(jsonString(body, "originalSetting"));
+                        d.setTrustCalculationEnabled(!saysFalse(body, "trustCalculationEnabled"));
                         if (directory) {
                             readStores(body, d);
                         }
@@ -1179,6 +1183,18 @@ public class ServerScanner implements ICode {
         }
         JsonElement el = obj.get(key);
         return el.isJsonNull() ? null : truncate(el.getAsString());
+    }
+
+    /**
+     * Whether a JSON object states the given key as false.
+     *
+     * @param obj the object
+     * @param key the key
+     * @return true if the key is there with the boolean value false
+     */
+    private static boolean saysFalse(JsonObject obj, String key) {
+        JsonElement el = obj.get(key);
+        return el != null && el.isJsonPrimitive() && el.getAsJsonPrimitive().isBoolean() && !el.getAsBoolean();
     }
 
     private void stillAlive() {
