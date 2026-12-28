@@ -6,6 +6,7 @@ import org.apache.http.client.config.RequestConfig;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
+import org.apache.http.impl.conn.SystemDefaultDnsResolver;
 import org.eclipse.rdf4j.model.IRI;
 import org.eclipse.rdf4j.model.util.Values;
 import org.junit.jupiter.api.AfterEach;
@@ -58,8 +59,10 @@ class ServerScannerProbeTest {
     private final Map<String, Reply> replies = new ConcurrentHashMap<>();
     private final List<ServerSocket> cutOffServers = new CopyOnWriteArrayList<>();
     private HttpServer server;
-    private final ServerScanner scanner = new ServerScanner();
-    private final CloseableHttpClient client = ServerScanner.newHttpClient();
+    // The scanner proper refuses the loopback address the local server listens on, so these
+    // probes resolve hosts as the system does; ServerScannerLimitsTest checks the refusal.
+    private final ServerScanner scanner = new ServerScanner(SystemDefaultDnsResolver.INSTANCE, ServerScanner.PROBE_DEADLINE_MS);
+    private final CloseableHttpClient client = ServerScanner.newHttpClient(SystemDefaultDnsResolver.INSTANCE);
 
     /**
      * Start a local HTTP server that answers each path with the reply registered for it, or 404.
@@ -74,13 +77,14 @@ class ServerScannerProbeTest {
     }
 
     /**
-     * Close the client, and stop the local HTTP server and any cut-off servers.
+     * Close the client, and stop the scanner, the local HTTP server and any cut-off servers.
      *
      * @throws IOException if the client or a cut-off server cannot be closed
      */
     @AfterEach
     void stopServer() throws IOException {
         client.close();
+        scanner.shutdown();
         server.stop(0);
         for (ServerSocket socket : cutOffServers) {
             socket.close();

@@ -13,11 +13,14 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Checks the geolocation lookup against a local stand-in for ip-api.com.
@@ -97,6 +100,47 @@ class ServerDataIpLookupTest {
 
         assertSame(ServerIpInfo.empty, sd.getIpInfo());
         assertEquals(List.of(), lookups);
+    }
+
+    /**
+     * Reading a server's location never looks it up, as that is done while answering web
+     * requests: only the scanner's refresh does, and reading then gives what it found.
+     */
+    @Test
+    void readingALocationNeverLooksItUp() {
+        ServerData sd = new ServerData(new NanopubService(Values.iri("https://read-only.example.org/"),
+                NanopubService.NANOPUB_SERVER_TYPE_IRI), null);
+
+        assertSame(ServerIpInfo.empty, sd.getIpInfo());
+        assertNull(sd.getDistanceInKm());
+        assertEquals(List.of(), lookups);
+
+        sd.refreshIpInfo();
+        sd.refreshIpInfo();
+
+        assertEquals(List.of("/json/read-only.example.org?fields=status,message,continent,country,city,lat,lon,query"),
+                lookups);
+        assertEquals("Helsinki", sd.getIpInfo().getCity());
+    }
+
+    /**
+     * Reading the monitor's own location never looks it up either: the scanner's refresh does,
+     * until the location is known.
+     */
+    @Test
+    void readingTheMonitorsLocationNeverLooksItUp() {
+        ServerList sl = TestServers.serverList();
+        // Forget every location, the monitor's included, as if nothing had been looked up yet.
+        ServerData.retainIpInfo(Set.of());
+
+        assertSame(ServerIpInfo.empty, sl.getMonitorIpInfo());
+        assertEquals(List.of(), lookups);
+
+        sl.refreshMonitorIpInfo();
+        sl.refreshMonitorIpInfo();
+
+        assertEquals(List.of("/json/?fields=status,message,continent,country,city,lat,lon,query"), lookups);
+        assertTrue(sl.getMonitorIpInfo().hasCoordinates());
     }
 
     /**

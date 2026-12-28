@@ -17,7 +17,7 @@ package ch.tkuhn.nanopub.monitor;
  * polling but falls behind moves only the lag.
  *
  * <p>Static and state-free so it can be tested without constructing a
- * {@link ServerData}, whose constructor performs geo-IP lookups.
+ * {@link ServerData}.
  */
 final class SyncHealth {
 

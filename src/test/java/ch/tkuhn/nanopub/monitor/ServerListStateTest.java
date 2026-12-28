@@ -461,4 +461,175 @@ class ServerListStateTest {
                 ServerList.toServices(resp));
     }
 
+    /**
+     * Build a row of the services query.
+     *
+     * @param service     the "service" column, or null to leave it out
+     * @param serviceType the "serviceType" column, or null to leave it out
+     * @return the row
+     */
+    private static ApiResponseEntry row(String service, String serviceType) {
+        ApiResponseEntry entry = new ApiResponseEntry();
+        if (service != null) {
+            entry.add("service", service);
+        }
+        if (serviceType != null) {
+            entry.add("serviceType", serviceType);
+        }
+        return entry;
+    }
+
+    /**
+     * Anybody can publish a nanopublication that announces a service, so a row that does not
+     * describe a service at an HTTP(S) URL is left out, and the rows around it are still read.
+     */
+    @Test
+    void rowsThatDescribeNoHttpServiceAreLeftOut() {
+        ApiResponse resp = new ApiResponse();
+        resp.add(row("https://first.example.org/", REGISTRY_TYPE));
+        resp.add(row("https://not-an-iri-type.example.org/", "x"));
+        resp.add(row("https://script-type.example.org/", "javascript:void(0)"));
+        resp.add(row("https://urn-type.example.org/", "urn:example:type"));
+        resp.add(row("https://no-type.example.org/", null));
+        resp.add(row(null, REGISTRY_TYPE));
+        resp.add(row("x", REGISTRY_TYPE));
+        resp.add(row("javascript:void(0)", REGISTRY_TYPE));
+        resp.add(row("ftp://files.example.org/", REGISTRY_TYPE));
+        resp.add(row("file:///etc/passwd", REGISTRY_TYPE));
+        resp.add(row("urn:example:service", REGISTRY_TYPE));
+        resp.add(row("http:///no-host", REGISTRY_TYPE));
+        resp.add(row("https://not a url.example.org/", REGISTRY_TYPE));
+        resp.add(row("https://user:secret@credentials.example.org/", REGISTRY_TYPE));
+        resp.add(row("https://long.example.org/" + "a".repeat(ServerList.MAX_IRI_LENGTH), REGISTRY_TYPE));
+        resp.add(row("https://long-type.example.org/", REGISTRY_TYPE + "a".repeat(ServerList.MAX_IRI_LENGTH)));
+        resp.add(row("http://last.example.org:8080/query/", QUERY_TYPE));
+
+        assertEquals(List.of(TestServers.service("https://first.example.org/", REGISTRY_TYPE),
+                TestServers.service("http://last.example.org:8080/query/", QUERY_TYPE)), ServerList.toServices(resp));
+    }
+
+    /**
+     * An IRI of exactly the longest accepted length is still a service.
+     */
+    @Test
+    void anIriOfTheLongestAcceptedLengthIsAccepted() {
+        String url = "https://long.example.org/";
+        String longest = url + "a".repeat(ServerList.MAX_IRI_LENGTH - url.length());
+
+        assertEquals(TestServers.service(longest, REGISTRY_TYPE), ServerList.toService(longest, REGISTRY_TYPE));
+    }
+
+    /**
+     * The list takes on no more than its limit of services, and a service it already tracks is
+     * not pushed out by any number of newly announced ones.
+     */
+    @Test
+    void theListTracksNoMoreThanItsLimitOfServices() {
+        NanopubService known = TestServers.service("https://known.example.org/", REGISTRY_TYPE);
+        List<NanopubService> announced = new ArrayList<>(List.of(known));
+        NanopubService[] flood = new NanopubService[ServerList.MAX_SERVICES + 20];
+        for (int i = 0; i < flood.length; i++) {
+            flood[i] = TestServers.service("https://flood" + i + ".example.org/", REGISTRY_TYPE);
+        }
+        TestServers.serverList(flood);
+        ServerList sl = ServerList.resetTo(() -> announced);
+        sl.getServerData(known).reportTestSuccess(5);
+
+        announced.clear();
+        announced.addAll(List.of(flood));
+        announced.add(known);
+        sl.refresh(1000);
+
+        assertEquals(ServerList.MAX_SERVICES, sl.getServerCount());
+        assertEquals("OK", sl.getServerData(known).getStatusString(), "A known service keeps its place and its data");
+        assertEquals(0, sl.addTestInstances(candidate -> true), "A full list takes on no test instances either");
+        assertEquals(ServerList.MAX_SERVICES, sl.getServerCount());
+    }
+
+    /**
+     * When a service is dropped, the location of its host is forgotten, and those of the hosts
+     * still monitored and of the monitor itself are kept.
+     */
+    @Test
+    void theLocationOfADroppedServicesHostIsForgotten() {
+        TestServers.locate("https://kept.located.example.org/", TestServers.HELSINKI);
+        TestServers.locate("https://dropped.located.example.org/", TestServers.HELSINKI);
+        NanopubService kept = TestServers.service("https://kept.located.example.org/", REGISTRY_TYPE);
+        NanopubService dropped = TestServers.service("https://dropped.located.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(kept, dropped);
+        List<NanopubService> announced = new ArrayList<>(List.of(kept, dropped));
+        ServerList sl = ServerList.resetTo(() -> announced);
+        assertSame(TestServers.HELSINKI, ServerData.knownIpInfo("dropped.located.example.org"));
+
+        announced.remove(dropped);
+        sl.refresh(1000);
+        sl.refresh(1000 + ServerList.DROP_UNANNOUNCED_AFTER_MS);
+
+        assertSame(ServerIpInfo.empty, ServerData.knownIpInfo("dropped.located.example.org"));
+        assertSame(TestServers.HELSINKI, sl.getServerData(kept).getIpInfo());
+        assertSame(TestServers.ZURICH, sl.getMonitorIpInfo());
+    }
+
+    /**
+     * One pass starts no further probe for a test instance once its time is up, and the passes
+     * after it get to the candidates it left out.
+     */
+    @Test
+    void discoveryLeavesCandidatesToLaterPassesOnceItsTimeIsUp() {
+        ServerList sl = registries("https://slow-a.example.org/", "https://slow-b.example.org/", "https://slow-c.example.org/");
+        List<String> probed = new ArrayList<>();
+        ServerList.TestInstanceProbe slowProbe = candidate -> {
+            probed.add(candidate.getServiceIri().stringValue());
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        };
+
+        sl.addTestInstances(slowProbe, 1);
+
+        assertEquals(1, probed.size(), "The first probe used up the time, got " + probed);
+
+        sl.addTestInstances(slowProbe, 1);
+        sl.addTestInstances(slowProbe, 1);
+        sl.addTestInstances(slowProbe, 1);
+
+        assertEquals(3, probed.size(), "Each candidate is probed once, got " + probed);
+        assertEquals(3, probed.stream().distinct().count());
+    }
+
+    /**
+     * A candidate that stops being one, as its service is dropped, is no longer remembered as
+     * probed: it is probed right away should its service be announced again.
+     */
+    @Test
+    void aFormerCandidateIsNotRememberedAsProbed() {
+        NanopubService a = TestServers.service("https://former-a.example.org/", REGISTRY_TYPE);
+        NanopubService b = TestServers.service("https://former-b.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(a, b);
+        List<NanopubService> announced = new ArrayList<>(List.of(a, b));
+        ServerList sl = ServerList.resetTo(() -> announced);
+        List<String> probed = new ArrayList<>();
+        ServerList.TestInstanceProbe probe = candidate -> {
+            probed.add(candidate.getServiceIri().stringValue());
+            return false;
+        };
+        sl.addTestInstances(probe);
+        assertEquals(2, probed.size());
+
+        announced.remove(a);
+        sl.refresh(1000);
+        sl.refresh(1000 + ServerList.DROP_UNANNOUNCED_AFTER_MS);
+        sl.addTestInstances(probe);
+        assertEquals(2, probed.size(), "The remaining candidate was probed just now");
+
+        announced.add(a);
+        sl.refresh(1000 + ServerList.DROP_UNANNOUNCED_AFTER_MS + 1);
+        sl.addTestInstances(probe);
+
+        assertEquals(List.of("https://test.former-a.example.org/"), probed.subList(2, probed.size()));
+    }
+
 }

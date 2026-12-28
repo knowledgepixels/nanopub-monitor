@@ -170,6 +170,7 @@ public class MonitorConf {
         getScanThreads();
         showMap();
         isGeoIpInfoEnabled();
+        probePrivateAddresses();
     }
 
     /**
@@ -206,6 +207,17 @@ public class MonitorConf {
      */
     public boolean isGeoIpInfoEnabled() {
         return getBoolean("get-geoip-info");
+    }
+
+    /**
+     * Whether the monitor also tests services at private and local addresses. Off unless the
+     * monitor watches a network of its own: the services are announced by anybody, and a
+     * monitor of the public network only sends its requests to public addresses.
+     *
+     * @return true if services at addresses that are not public should be tested too
+     */
+    public boolean probePrivateAddresses() {
+        return getBoolean("probe-private-addresses");
     }
 
 }

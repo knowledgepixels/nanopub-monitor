@@ -7,6 +7,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -52,6 +53,21 @@ class MonitorConfTest {
         assertEquals("NANOPUB_MONITOR_SCAN_THREADS", MonitorConf.envNameFor("scan-threads"));
         assertEquals("NANOPUB_MONITOR_SHOW_MAP", MonitorConf.envNameFor("show-map"));
         assertEquals("NANOPUB_MONITOR_GET_GEOIP_INFO", MonitorConf.envNameFor("get-geoip-info"));
+        assertEquals("NANOPUB_MONITOR_PROBE_PRIVATE_ADDRESSES", MonitorConf.envNameFor("probe-private-addresses"));
+    }
+
+    /**
+     * Private addresses are tested only where that is asked for: the default has to stay off,
+     * as it is what keeps an announced URL from reaching the monitor's own network.
+     */
+    @Test
+    void privateAddressesAreProbedOnlyOnRequest() {
+        assertFalse(withEnv(Map.of()).probePrivateAddresses());
+        assertTrue(withEnv(Map.of("NANOPUB_MONITOR_PROBE_PRIVATE_ADDRESSES", "true")).probePrivateAddresses());
+        assertThrows(IllegalStateException.class,
+                () -> withEnv(Map.of("NANOPUB_MONITOR_PROBE_PRIVATE_ADDRESSES", "yes")).validate());
+        assertSame(PublicAddressResolver.INSTANCE, ServerScanner.configuredResolver(false));
+        assertNotSame(PublicAddressResolver.INSTANCE, ServerScanner.configuredResolver(true));
     }
 
     @Test

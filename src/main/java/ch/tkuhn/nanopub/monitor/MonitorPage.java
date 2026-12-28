@@ -97,8 +97,6 @@ public class MonitorPage extends WebPage {
             }
 
         });
-
-        ServerScanner.initDaemon();
     }
 
     /**

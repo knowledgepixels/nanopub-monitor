@@ -25,7 +25,6 @@ public class ServerList implements Serializable {
     private static final Logger logger = LoggerFactory.getLogger(ServerList.class);
 
     private static ServerList serverList;
-    private static volatile ServerIpInfo monitorIpInfo;
 
     /**
      * Get the singleton instance of the ServerList.
@@ -259,21 +258,30 @@ public class ServerList implements Serializable {
     }
 
     /**
-     * Get the IP information of the monitor server.
-     * Once the information has coordinates it is cached for future calls; until then each call
-     * fetches it again, which {@link ServerData#fetchIpInfo(String)} throttles.
+     * Get the IP information of the monitor server, as last looked up by
+     * {@link #refreshMonitorIpInfo()}. This never looks anything up itself: it is called while
+     * answering web requests, which must not wait for ip-api.com.
      *
-     * @return the ServerIpInfo of the monitor server, or null if it could not be fetched
+     * @return the ServerIpInfo of the monitor server (never null; empty if it is not known yet)
      */
     public ServerIpInfo getMonitorIpInfo() {
-        if (monitorIpInfo == null || !monitorIpInfo.hasCoordinates()) {
-            try {
-                monitorIpInfo = ServerData.fetchIpInfo("");
-            } catch (Exception ex) {
-                logger.error("Could not fetch monitor IP info", ex);
-            }
+        return ServerData.knownIpInfo("");
+    }
+
+    /**
+     * Look up the IP information of the monitor server, until it is known with coordinates.
+     * Each call until then fetches it again, which {@link ServerData#fetchIpInfo(String)}
+     * throttles. Called by the scanner at the start of a scan cycle.
+     */
+    void refreshMonitorIpInfo() {
+        if (getMonitorIpInfo().hasCoordinates()) {
+            return;
         }
-        return monitorIpInfo;
+        try {
+            ServerData.fetchIpInfo("");
+        } catch (Exception ex) {
+            logger.error("Could not fetch monitor IP info", ex);
+        }
     }
 
     /**
@@ -323,6 +331,9 @@ public class ServerList implements Serializable {
                 newCount++;
             }
         }
+        if (servers.size() >= MAX_SERVICES) {
+            logger.warn("Monitoring {} services, which is the most this monitor takes on; any further ones announced are left out", servers.size());
+        }
         int droppedCount = dropUnannounced(announced, now);
         logger.debug("Server list refreshed from '{}': {} new servers found, {} dropped, {} total", SERVICES_QUERY_ID,
                 newCount, droppedCount, servers.size());
@@ -363,6 +374,17 @@ public class ServerList implements Serializable {
                 logger.info("No longer monitoring {}: not announced for {} minutes", ns, (now - since) / 60000);
             }
         }
+        if (droppedCount > 0) {
+            // Keep the locations of the hosts still monitored, and that of the monitor itself.
+            Set<String> hosts = new HashSet<>();
+            hosts.add("");
+            for (ServerData sd : servers.values()) {
+                if (sd.getHost() != null) {
+                    hosts.add(sd.getHost());
+                }
+            }
+            ServerData.retainIpInfo(hosts);
+        }
         return droppedCount;
     }
 
@@ -387,6 +409,14 @@ public class ServerList implements Serializable {
      */
     private static final long TEST_INSTANCE_PROBE_INTERVAL_MS = 10 * 60 * 1000;
 
+    /**
+     * How long one pass may go on starting new probes for test instances. The candidates are
+     * probed one after the other before the scan of the known servers, and their URLs derive
+     * from announced ones, so a number of them that answer slowly could otherwise hold up every
+     * scan. The candidates a pass does not get to are probed by the next ones.
+     */
+    static final long TEST_INSTANCE_DISCOVERY_BUDGET_MS = 30 * 1000;
+
     private static final Map<String, Long> testInstanceProbedAt = new ConcurrentHashMap<>();
 
     /**
@@ -404,13 +434,39 @@ public class ServerList implements Serializable {
      * @return the number of test instances newly added to the list
      */
     int addTestInstances(TestInstanceProbe probe) {
+        return addTestInstances(probe, TEST_INSTANCE_DISCOVERY_BUDGET_MS);
+    }
+
+    /**
+     * Add the test instances as {@link #addTestInstances(TestInstanceProbe)} does, starting no
+     * further probe once the given time has been spent.
+     *
+     * @param probe    the probe to confirm a candidate with
+     * @param budgetMs how long to go on starting probes, in milliseconds
+     * @return the number of test instances newly added to the list
+     */
+    int addTestInstances(TestInstanceProbe probe, long budgetMs) {
         int newCount = 0;
-        for (NanopubService candidate : testInstanceCandidates(servers.keySet())) {
+        int probedCount = 0;
+        long startedAt = System.currentTimeMillis();
+        List<NanopubService> candidates = testInstanceCandidates(servers.keySet());
+        // Forget the probes of what is no candidate any more, so that they do not pile up.
+        Set<String> candidateUrls = new HashSet<>();
+        for (NanopubService candidate : candidates) {
+            candidateUrls.add(candidate.getServiceIri().stringValue());
+        }
+        testInstanceProbedAt.keySet().retainAll(candidateUrls);
+        for (NanopubService candidate : candidates) {
             String url = candidate.getServiceIri().stringValue();
             Long probedAt = testInstanceProbedAt.get(url);
             if (probedAt != null && System.currentTimeMillis() - probedAt < TEST_INSTANCE_PROBE_INTERVAL_MS) {
                 continue;
             }
+            // Never before the first probe, so that every pass gets somewhere.
+            if (probedCount > 0 && System.currentTimeMillis() - startedAt >= budgetMs) {
+                break;
+            }
+            probedCount++;
             testInstanceProbedAt.put(url, System.currentTimeMillis());
             if (!probe.isTestInstance(candidate)) {
                 continue;
@@ -501,6 +557,9 @@ public class ServerList implements Serializable {
         if (servers.containsKey(ns)) {
             return false;
         }
+        if (servers.size() >= MAX_SERVICES) {
+            return false;
+        }
         return servers.putIfAbsent(ns, new ServerData(ns, null)) == null;
     }
 
@@ -515,17 +574,90 @@ public class ServerList implements Serializable {
     }
 
     /**
-     * Read the services out of a response to the services query.
+     * The largest number of services the monitor tracks. Anybody can announce a service, and
+     * each one is probed in every scan, so their number has to have a limit. The network
+     * announces a few dozen, which leaves this far out of reach of normal operation. Services
+     * already tracked are never pushed out by newly announced ones: once the limit is reached,
+     * it is the new ones that are left out.
+     */
+    static final int MAX_SERVICES = 500;
+
+    /**
+     * The longest service or service type IRI the monitor accepts. Real ones have well under a
+     * hundred characters.
+     */
+    static final int MAX_IRI_LENGTH = 500;
+
+    private static volatile int lastIgnoredCount;
+
+    /**
+     * Read the services out of a response to the services query. The rows come from
+     * nanopublications that anybody can publish, so each one is checked on its own and left
+     * out if it does not describe a service at an HTTP(S) URL: one bad row must not make the
+     * whole answer unusable.
      *
      * @param resp the API response, with a "service" and a "serviceType" column
-     * @return one service per row
+     * @return one service per valid row
      */
     static List<NanopubService> toServices(ApiResponse resp) {
         List<NanopubService> services = new ArrayList<>();
+        int ignoredCount = 0;
         for (ApiResponseEntry e : resp.getData()) {
-            services.add(new NanopubService(vf.createIRI(e.get("service")), vf.createIRI(e.get("serviceType"))));
+            try {
+                services.add(toService(e.get("service"), e.get("serviceType")));
+            } catch (Exception ex) {
+                ignoredCount++;
+                logger.debug("Ignoring an announced service: {}", ex.getMessage());
+            }
+        }
+        if (ignoredCount != lastIgnoredCount) {
+            // Said only when it changes: the same rows come back with every refresh.
+            if (ignoredCount > 0) {
+                logger.warn("Ignoring {} of the {} announced services, which are not valid", ignoredCount, resp.getData().size());
+            }
+            lastIgnoredCount = ignoredCount;
         }
         return services;
+    }
+
+    /**
+     * Read one service out of a row of the services query.
+     *
+     * @param service     the service IRI
+     * @param serviceType the service type IRI
+     * @return the service
+     * @throws IllegalArgumentException if either is not an HTTP(S) IRI of acceptable length, or
+     *                                  the service IRI names no host or comes with user info
+     */
+    static NanopubService toService(String service, String serviceType) {
+        URI serviceUri = httpUri(service, "service");
+        if (serviceUri.getHost() == null) {
+            throw new IllegalArgumentException("service IRI '" + service + "' names no host");
+        }
+        if (serviceUri.getRawUserInfo() != null) {
+            throw new IllegalArgumentException("service IRI for host '" + serviceUri.getHost() + "' comes with user info");
+        }
+        httpUri(serviceType, "service type");
+        return new NanopubService(vf.createIRI(service), vf.createIRI(serviceType));
+    }
+
+    private static URI httpUri(String iri, String what) {
+        if (iri == null) {
+            throw new IllegalArgumentException("no " + what + " IRI");
+        }
+        if (iri.length() > MAX_IRI_LENGTH) {
+            throw new IllegalArgumentException(what + " IRI of " + iri.length() + " characters is too long");
+        }
+        URI uri;
+        try {
+            uri = new URI(iri);
+        } catch (URISyntaxException ex) {
+            throw new IllegalArgumentException(what + " IRI '" + iri + "' is not valid", ex);
+        }
+        if (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IllegalArgumentException(what + " IRI '" + iri + "' is not an HTTP(S) IRI");
+        }
+        return uri;
     }
 
 }

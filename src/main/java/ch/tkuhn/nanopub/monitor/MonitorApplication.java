@@ -57,7 +57,19 @@ public class MonitorApplication extends WebApplication {
                 }
             }
         });
+        // Started here rather than by the first page view, so that the exports are filled and
+        // kept current even if nobody ever opens the page.
+        ServerScanner.initDaemon();
         logger.info("Nanopub-monitor application initialization complete");
+    }
+
+    /**
+     * Stop the scanner daemon with the application.
+     */
+    @Override
+    protected void onDestroy() {
+        ServerScanner.stopDaemon();
+        super.onDestroy();
     }
 
     /**

@@ -1,11 +1,15 @@
 package ch.tkuhn.nanopub.monitor;
 
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -39,6 +43,29 @@ class JsonStatusTest {
         assertEquals(MonitorVersion.get(), status.get("monitorVersion"));
         assertNotNull(status.get("generatedAt"));
         assertTrue(servers(status).isEmpty());
+    }
+
+    /**
+     * The status tells when the last scan finished, which is how old its statuses are: the time
+     * it was generated at is always now.
+     */
+    @Test
+    void theStatusTellsWhenTheLastScanFinished() {
+        ServerList sl = TestServers.serverList();
+        assertTrue(JsonStatus.statusOf(sl).containsKey("lastScanCompletedAt"), "Present even before any scan");
+        ServerScanner scanner = new ServerScanner();
+        Instant before = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        // A cycle over an empty list, which requests nothing.
+        scanner.run(LoggerFactory.getLogger(JsonStatusTest.class));
+        scanner.shutdown();
+        Map<String, Object> status = JsonStatus.statusOf(sl);
+
+        Instant lastScan = Instant.parse((String) status.get("lastScanCompletedAt"));
+        assertFalse(lastScan.isBefore(before), lastScan + " is before " + before);
+        assertFalse(lastScan.isAfter(Instant.parse((String) status.get("generatedAt"))));
+        assertEquals(List.of("monitorVersion", "generatedAt", "lastScanCompletedAt", "servers"),
+                List.copyOf(status.keySet()), "The fields there were stay as they were");
     }
 
     /**
