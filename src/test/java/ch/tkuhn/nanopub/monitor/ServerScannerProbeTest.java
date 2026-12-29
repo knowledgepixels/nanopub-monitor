@@ -436,6 +436,35 @@ class ServerScannerProbeTest {
     }
 
     /**
+     * A registry that reports its trust calculation as switched off is recorded as such, and as
+     * calculating again once it says so. One that does not report it is taken to calculate.
+     */
+    @Test
+    void aRegistryWithoutTrustCalculationSaysSo() {
+        Map<String, String> headers = Map.of(
+                "Nanopub-Registry-Status", "ready",
+                "Nanopub-Registry-Trust-State-Hash", "hash-of-no-accounts");
+        reply("/registry.json", 200, headers, "{\"currentSetting\": \"RAcurrent\", \"trustCalculationEnabled\": false}");
+        ServerData d = probe("/registry", REGISTRY_TYPE);
+        assertEquals("OK", d.getStatusString());
+        assertFalse(d.isTrustCalculationEnabled());
+        assertFalse(d.isComparedByTrustHash());
+
+        reply("/registry.json", 200, headers, "{\"currentSetting\": \"RAcurrent\", \"trustCalculationEnabled\": true}");
+        scanner.testServer(client, d);
+        assertTrue(d.isTrustCalculationEnabled());
+        assertTrue(d.isComparedByTrustHash());
+
+        reply("/registry.json", 200, headers, "{\"currentSetting\": \"RAcurrent\", \"trustCalculationEnabled\": false}");
+        scanner.testServer(client, d);
+        assertFalse(d.isTrustCalculationEnabled());
+
+        reply("/registry.json", 200, headers, "{\"currentSetting\": \"RAcurrent\"}");
+        scanner.testServer(client, d);
+        assertTrue(d.isTrustCalculationEnabled(), "A registry that does not report it is taken to calculate");
+    }
+
+    /**
      * A read-only registry says so, and still reports the count and the setting of its store.
      */
     @Test

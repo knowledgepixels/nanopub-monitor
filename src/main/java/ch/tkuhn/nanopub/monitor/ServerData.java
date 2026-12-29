@@ -45,6 +45,7 @@ public class ServerData implements Serializable {
     private Long behindSinceMs;
     private boolean testInstance;
     private boolean readOnly;
+    private boolean trustCalculationEnabled = true;
     private boolean directory;
     private Integer storeCount;
     private Integer unavailableStoreCount;
@@ -645,6 +646,37 @@ public class ServerData implements Serializable {
      */
     public void setReadOnly(boolean readOnly) {
         this.readOnly = readOnly;
+    }
+
+    /**
+     * Whether this registry calculates the trust network of its setting. One that has this
+     * switched off only knows the accounts it was given by hand, if any.
+     *
+     * @return false if it reports that its trust calculation is switched off, true otherwise
+     */
+    public boolean isTrustCalculationEnabled() {
+        return trustCalculationEnabled;
+    }
+
+    /**
+     * Set whether this registry calculates the trust network of its setting.
+     *
+     * @param trustCalculationEnabled false if it reports that its trust calculation is switched off
+     */
+    public void setTrustCalculationEnabled(boolean trustCalculationEnabled) {
+        this.trustCalculationEnabled = trustCalculationEnabled;
+    }
+
+    /**
+     * Whether this registry has a trust hash that says something about how it sees the trust
+     * network of its setting, and so can be compared with that of others. A read-only registry
+     * has none, and neither has one whose trust calculation is switched off: what it reports
+     * is the hash of the accounts it was given by hand, or of none.
+     *
+     * @return true if it is compared with the other registries of its setting
+     */
+    public boolean isComparedByTrustHash() {
+        return !readOnly && trustCalculationEnabled;
     }
 
     /**

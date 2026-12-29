@@ -296,7 +296,8 @@ public class MonitorPage extends WebPage {
     /**
      * Build a registry's setting and trust state cell. A read-only registry computes no trust
      * state, so the cell says that in place of a hash: the one such a registry reports is that of
-     * an empty trust state, and showing it would make it look like a live registry's.
+     * an empty trust state, and showing it would make it look like a live registry's. The same
+     * goes for a registry whose trust calculation is switched off.
      *
      * @param d          the instance
      * @param groupLabel "consensus", "outlier", or null if not compared with peers
@@ -306,8 +307,11 @@ public class MonitorPage extends WebPage {
         WebMarkupContainer cell = new WebMarkupContainer("trust");
         cell.add(new Label("setting", ServiceCells.formatSetting(d.getOriginalSetting(), d.getCurrentSetting())));
         // The hash the registry is compared by, which is what the pill next to it is about.
-        String hash = d.isReadOnly() ? "" : d.getComparableTrustHashShort();
-        Label hashLabel = new Label("trust-hash", d.isReadOnly() ? "read-only" : hash.isEmpty() ? "no trust state" : hash);
+        String hash = d.isComparedByTrustHash() ? d.getComparableTrustHashShort() : "";
+        String hashText = d.isReadOnly() ? "read-only"
+                : !d.isTrustCalculationEnabled() ? "no trust calculation"
+                : hash.isEmpty() ? "no trust state" : hash;
+        Label hashLabel = new Label("trust-hash", hashText);
         if (!hash.isEmpty()) {
             hashLabel.add(AttributeModifier.append("class", "mono"));
         }

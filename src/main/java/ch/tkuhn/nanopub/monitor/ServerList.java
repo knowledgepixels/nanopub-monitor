@@ -161,6 +161,8 @@ public class ServerList implements Serializable {
      * A read-only registry has no say in it, whatever it reports. It computes no trust state and
      * publishes the hash of an empty one, the same on every read-only registry, so a few of them
      * built with the setting of a live registry would otherwise tie with it or outvote it.
+     * The same goes for a registry whose trust calculation is switched off: its hash covers
+     * the accounts it was given by hand and not the network of the setting.
      *
      * @param setting the registry setting (trusty URI); if null, the result is null
      * @return the majority hash for the cohort, or null if the cohort has none
@@ -170,7 +172,7 @@ public class ServerList implements Serializable {
         Map<String, Integer> counts = new HashMap<>();
         for (ServerData sd : servers.values()) {
             if (!sd.hasServiceTypePrefix(NanopubService.NANOPUB_REGISTRY_TYPE_IRI)) continue;
-            if (sd.isReadOnly()) continue;
+            if (!sd.isComparedByTrustHash()) continue;
             if (!setting.equals(sd.getCurrentSetting())) continue;
             String h = sd.getComparableTrustHash();
             if (h == null) continue;
@@ -231,14 +233,15 @@ public class ServerList implements Serializable {
      * instances, the hash is the loaded-nanopub checksum and the cohort is query instances with the
      * same test-instance status. Returns "consensus" if it matches the cohort majority, "outlier"
      * if it differs, or null if the server reports no comparable hash (or, for registries, no
-     * setting). A read-only registry is never compared, as it computes no trust state.
+     * setting). A read-only registry is never compared, as it computes no trust state, and
+     * neither is one whose trust calculation is switched off.
      *
      * @param sd the server data
      * @return "consensus", "outlier", or null
      */
     public String getHashGroupLabel(ServerData sd) {
         if (sd.hasServiceTypePrefix(NanopubService.NANOPUB_REGISTRY_TYPE_IRI)) {
-            if (sd.isReadOnly()) return null;
+            if (!sd.isComparedByTrustHash()) return null;
             String h = sd.getComparableTrustHash();
             if (h == null) return null;
             String setting = sd.getCurrentSetting();
