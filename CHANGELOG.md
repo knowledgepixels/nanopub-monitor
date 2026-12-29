@@ -1,3 +1,13 @@
+## [1.13.2](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.1...nanopub-monitor-1.13.2) (2026-12-29)
+
+### Bug Fixes
+
+* do not compare registries that calculate no trust network ([e09a6bf](https://github.com/knowledgepixels/nanopub-monitor/commit/e09a6bf93e0970c98d504a0b143aef51130f340b))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([beaa77c](https://github.com/knowledgepixels/nanopub-monitor/commit/beaa77c4ac47af2e9cbfacfe60785f385beddf44))
+
 ## [1.13.1](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.0...nanopub-monitor-1.13.1) (2026-12-28)
 
 ### Dependency updates
