@@ -1,3 +1,13 @@
+## [1.13.3](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.2...nanopub-monitor-1.13.3) (2027-01-01)
+
+### Bug Fixes
+
+* **core-deps:** update dependency org.nanopub:nanopub to v1.111.0 ([af815a3](https://github.com/knowledgepixels/nanopub-monitor/commit/af815a308fc765cef6d4aecb8ada166bd5fa3f5e))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([27bdc72](https://github.com/knowledgepixels/nanopub-monitor/commit/27bdc7285b5a022c6a73c650918442fcc6cb9609))
+
 ## [1.13.2](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.1...nanopub-monitor-1.13.2) (2026-12-29)
 
 ### Bug Fixes
