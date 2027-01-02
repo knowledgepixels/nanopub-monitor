@@ -39,6 +39,19 @@ services:
       # left out of the pool, in seconds (default 300):
 #     - NANOPUB_QUERY_EVICTION_COOLDOWN_SECONDS=300
 
+      # The monitor lists a service only if the nanopublication that announces it
+      # is signed with a key of an account the network approves (default true).
+      # Leave this on for a monitor of the public network, where anybody can
+      # publish such a nanopublication. Set it to false only for a monitor that
+      # watches a network of your own:
+#     - NANOPUB_MONITOR_APPROVED_ANNOUNCERS_ONLY=false
+
+      # The approved accounts come from the account list of a registry. Left
+      # unset, the monitor asks the bootstrap registries of the default nanopub
+      # setting. Set this to a whitespace-separated list of registry URLs (with
+      # trailing slash) to ask specific ones instead:
+#     - NANOPUB_REGISTRY_INSTANCES=https://registry.your.domain.com/
+
       # ----------------------------------------------------------------------
       # Section 2: SCANNING AND DISPLAY - the defaults are fine for most
       # instances. Each of these overrides the same-named setting in

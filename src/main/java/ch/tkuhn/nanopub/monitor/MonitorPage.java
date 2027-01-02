@@ -1,5 +1,6 @@
 package ch.tkuhn.nanopub.monitor;
 
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import org.apache.wicket.AttributeModifier;
 import org.apache.wicket.Component;
 import org.apache.wicket.ajax.AbstractAjaxTimerBehavior;
@@ -22,6 +23,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * The main page of the nanopub-monitor web application, displaying the status of nanopublication servers
@@ -260,7 +262,7 @@ public class MonitorPage extends WebPage {
 
     /**
      * Add the service cell: the shortened URL linking to the service, the chips saying what is
-     * special about the instance, and the version.
+     * special about the instance, the version, and who announces the service.
      *
      * @param item the row
      * @param d    the instance
@@ -279,6 +281,12 @@ public class MonitorPage extends WebPage {
                 : "Read-only: it serves a fixed set of nanopublications, takes no new ones and computes no trust state"));
         item.add(modeChip.setVisible(d.isReadOnly()));
         item.add(new Label("version", "v" + d.getVersion()).setVisible(d.getVersion() != null));
+        List<Announcer> announcers = ServerList.get().getAnnouncers(d.getService());
+        Label announcedBy = new Label("announcers", ServiceCells.formatAnnouncers(announcers));
+        // The names are what an agent calls itself, so the tooltip gives the agents' IRIs.
+        announcedBy.add(AttributeModifier.replace("title", "Announced by "
+                + announcers.stream().map(Announcer::agent).collect(Collectors.joining(", "))));
+        item.add(announcedBy.setVisible(!announcers.isEmpty()));
     }
 
     /**

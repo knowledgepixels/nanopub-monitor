@@ -1,6 +1,8 @@
 package ch.tkuhn.nanopub.monitor;
 
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import com.google.common.collect.ImmutableList;
+import org.eclipse.rdf4j.model.IRI;
 import org.eclipse.rdf4j.model.ValueFactory;
 import org.eclipse.rdf4j.model.impl.SimpleValueFactory;
 import org.nanopub.extra.services.ApiResponse;
@@ -17,7 +19,8 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * A list of nanopublication servers, fetched from a central registry API.
+ * A list of nanopublication servers, fetched from a central registry API. Unless the monitor
+ * is set up otherwise, a service is on it only if an approved account announces it.
  */
 public class ServerList implements Serializable {
 
@@ -56,11 +59,22 @@ public class ServerList implements Serializable {
          * @throws Exception if they cannot be fetched
          */
         List<NanopubService> fetchServices() throws Exception;
+
+        /**
+         * Say who announces a service that the latest {@link #fetchServices()} returned.
+         *
+         * @param service the service
+         * @return the agents whose approved accounts announce it; empty if the source does not
+         * check who announces a service
+         */
+        default List<Announcer> announcersOf(NanopubService service) {
+            return List.of();
+        }
     }
 
     private static final String SERVICES_QUERY_ID = "RAorkjih6fAwpfjDtvCaIyIkqGNHqBOqukILXGbWfhMpI/get-services";
 
-    private static volatile ServiceSource serviceSource = ServerList::fetchServicesFromApi;
+    private static volatile ServiceSource serviceSource = new ApiServiceSource();
 
     /**
      * Replace the singleton with a list that learns its services from the given source instead of
@@ -71,6 +85,7 @@ public class ServerList implements Serializable {
      */
     static synchronized ServerList resetTo(ServiceSource source) {
         servers.clear();
+        announcers.clear();
         testInstanceProbedAt.clear();
         unannouncedSince.clear();
         serviceSource = source;
@@ -287,6 +302,15 @@ public class ServerList implements Serializable {
         }
     }
 
+    private static boolean isSameTestableKind(NanopubService a, NanopubService b) {
+        for (IRI kind : List.of(NanopubService.NANOPUB_REGISTRY_TYPE_IRI, NanopubService.NANOPUB_QUERY_TYPE_IRI)) {
+            if (a.hasTypePrefix(kind) && b.hasTypePrefix(kind)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Refresh the server list by fetching data from the central registry API.
      * This method updates the internal list of servers: it starts tracking the newly announced
@@ -308,6 +332,40 @@ public class ServerList implements Serializable {
     static final long DROP_UNANNOUNCED_AFTER_MS = 10 * 60 * 1000;
 
     private static final Map<NanopubService, Long> unannouncedSince = new ConcurrentHashMap<>();
+
+    private static final Map<NanopubService, List<Announcer>> announcers = new ConcurrentHashMap<>();
+
+    /**
+     * Get the agents who announce a service, as the latest refresh that announced it said. A
+     * test instance is never announced itself (see {@link #addTestInstances(TestInstanceProbe)}),
+     * so it has the announcers of the services it mirrors.
+     *
+     * @param service the service
+     * @return the agents, in the order of their IRIs; empty if the monitor does not check who
+     * announces a service
+     */
+    public List<Announcer> getAnnouncers(NanopubService service) {
+        List<Announcer> direct = announcers.get(service);
+        if (direct != null) {
+            return direct;
+        }
+        String url = service.getServiceIri().stringValue();
+        Map<String, Announcer> mirrored = new TreeMap<>();
+        for (Map.Entry<NanopubService, List<Announcer>> entry : announcers.entrySet()) {
+            NanopubService announced = entry.getKey();
+            // Of the same kind, whatever the version of the type: services announced under two
+            // versions of a type share one test instance (see testInstanceCandidates()).
+            if (!isSameTestableKind(announced, service)) {
+                continue;
+            }
+            if (url.equals(testInstanceUrl(announced.getServiceIri().stringValue()))) {
+                for (Announcer a : entry.getValue()) {
+                    mirrored.putIfAbsent(a.agent(), a);
+                }
+            }
+        }
+        return List.copyOf(mirrored.values());
+    }
 
     /**
      * Refresh the server list as of the given time. An answer that announces no services at all
@@ -332,6 +390,9 @@ public class ServerList implements Serializable {
         for (NanopubService ns : announced) {
             if (addIfNew(ns)) {
                 newCount++;
+            }
+            if (servers.containsKey(ns)) {
+                announcers.put(ns, serviceSource.announcersOf(ns));
             }
         }
         if (servers.size() >= MAX_SERVICES) {
@@ -372,6 +433,7 @@ public class ServerList implements Serializable {
             long since = unannouncedSince.computeIfAbsent(ns, k -> now);
             if (now - since >= DROP_UNANNOUNCED_AFTER_MS) {
                 servers.remove(ns);
+                announcers.remove(ns);
                 unannouncedSince.remove(ns);
                 droppedCount++;
                 logger.info("No longer monitoring {}: not announced for {} minutes", ns, (now - since) / 60000);
@@ -567,13 +629,32 @@ public class ServerList implements Serializable {
     }
 
     /**
-     * Ask the registry API for the services the network announces.
-     *
-     * @return the announced services
-     * @throws Exception if the API cannot be queried
+     * The services the network announces, as the registry API lists them. Unless the monitor
+     * is set up to list whatever is announced, it keeps the services announced with a key of an
+     * approved account and remembers whose they are.
      */
-    private static List<NanopubService> fetchServicesFromApi() throws Exception {
-        return toServices(QueryAccess.get(new QueryRef(SERVICES_QUERY_ID)));
+    private static final class ApiServiceSource implements ServiceSource {
+
+        private volatile Map<NanopubService, List<Announcer>> latest = Map.of();
+
+        @Override
+        public List<NanopubService> fetchServices() throws Exception {
+            if (!MonitorConf.get().approvedAnnouncersOnly()) {
+                latest = Map.of();
+                return toServices(QueryAccess.get(new QueryRef(SERVICES_QUERY_ID)));
+            }
+            // Before the query, so that without an account list the query is not made at all.
+            ApprovedAccounts accounts = ApprovedAccounts.get(System.currentTimeMillis());
+            Map<NanopubService, List<Announcer>> announced =
+                    toAnnouncedServices(QueryAccess.get(new QueryRef(SERVICES_QUERY_ID)), accounts);
+            latest = announced;
+            return new ArrayList<>(announced.keySet());
+        }
+
+        @Override
+        public List<Announcer> announcersOf(NanopubService service) {
+            return latest.getOrDefault(service, List.of());
+        }
     }
 
     /**
@@ -592,6 +673,69 @@ public class ServerList implements Serializable {
     static final int MAX_IRI_LENGTH = 500;
 
     private static volatile int lastIgnoredCount;
+    private static volatile int lastUnapprovedCount;
+
+    /**
+     * Read the services out of a response to the services query, keeping those that an
+     * approved account announces. Anybody can publish a nanopublication that announces a
+     * service, and the router sends requests to what the monitor lists, so a row counts only
+     * if the key that signed its nanopublication belongs to an account the network approves.
+     * A service that several nanopublications announce is kept if one of them counts.
+     *
+     * @param resp     the API response, with a "service", a "serviceType" and a "pubkey" column
+     * @param accounts the approved accounts
+     * @return the services in the order of their first row that counts, each with the agents
+     * who announce it, in the order of their IRIs
+     */
+    static Map<NanopubService, List<Announcer>> toAnnouncedServices(ApiResponse resp, ApprovedAccounts accounts) {
+        Map<NanopubService, Map<String, Announcer>> found = new LinkedHashMap<>();
+        Set<NanopubService> unapproved = new HashSet<>();
+        int ignoredCount = 0;
+        for (ApiResponseEntry e : resp.getData()) {
+            NanopubService service;
+            try {
+                service = toService(e.get("service"), e.get("serviceType"));
+            } catch (Exception ex) {
+                ignoredCount++;
+                logger.debug("Ignoring an announced service: {}", ex.getMessage());
+                continue;
+            }
+            List<Announcer> by = accounts.announcersOf(e.get("pubkey"));
+            if (by.isEmpty()) {
+                unapproved.add(service);
+                logger.debug("Leaving out an announcement of {}: its key belongs to no approved account", service);
+                continue;
+            }
+            Map<String, Announcer> agents = found.computeIfAbsent(service, k -> new TreeMap<>());
+            for (Announcer a : by) {
+                agents.putIfAbsent(a.agent(), a);
+            }
+        }
+        reportIgnored(ignoredCount, resp.getData().size());
+        unapproved.removeAll(found.keySet());
+        if (unapproved.size() != lastUnapprovedCount) {
+            // Said only when it changes, like the count above.
+            if (!unapproved.isEmpty()) {
+                logger.warn("Leaving out {} announced services, which no approved account announces", unapproved.size());
+            }
+            lastUnapprovedCount = unapproved.size();
+        }
+        Map<NanopubService, List<Announcer>> services = new LinkedHashMap<>();
+        for (Map.Entry<NanopubService, Map<String, Announcer>> entry : found.entrySet()) {
+            services.put(entry.getKey(), List.copyOf(entry.getValue().values()));
+        }
+        return services;
+    }
+
+    private static void reportIgnored(int ignoredCount, int rowCount) {
+        if (ignoredCount != lastIgnoredCount) {
+            // Said only when it changes: the same rows come back with every refresh.
+            if (ignoredCount > 0) {
+                logger.warn("Ignoring {} of the {} announced services, which are not valid", ignoredCount, rowCount);
+            }
+            lastIgnoredCount = ignoredCount;
+        }
+    }
 
     /**
      * Read the services out of a response to the services query. The rows come from
@@ -613,13 +757,7 @@ public class ServerList implements Serializable {
                 logger.debug("Ignoring an announced service: {}", ex.getMessage());
             }
         }
-        if (ignoredCount != lastIgnoredCount) {
-            // Said only when it changes: the same rows come back with every refresh.
-            if (ignoredCount > 0) {
-                logger.warn("Ignoring {} of the {} announced services, which are not valid", ignoredCount, resp.getData().size());
-            }
-            lastIgnoredCount = ignoredCount;
-        }
+        reportIgnored(ignoredCount, resp.getData().size());
         return services;
     }
 

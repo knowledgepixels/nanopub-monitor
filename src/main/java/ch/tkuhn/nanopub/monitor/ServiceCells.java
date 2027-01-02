@@ -1,9 +1,13 @@
 package ch.tkuhn.nanopub.monitor;
 
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
+
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /**
  * Text and styling of the monitor table's cells, kept apart from the page so it can be tested
@@ -27,6 +31,20 @@ final class ServiceCells {
      */
     static String shortUrl(String url) {
         return url.replaceFirst("^https?://", "").replaceFirst("/$", "");
+    }
+
+    /**
+     * Say who announces a service.
+     *
+     * @param announcers the agents who announce it
+     * @return e.g. "announced by Ada Lovelace" or "announced by Ada Lovelace, Alan Turing", or ""
+     * if there are none
+     */
+    static String formatAnnouncers(List<Announcer> announcers) {
+        if (announcers.isEmpty()) {
+            return "";
+        }
+        return "announced by " + announcers.stream().map(Announcer::label).collect(Collectors.joining(", "));
     }
 
     /**

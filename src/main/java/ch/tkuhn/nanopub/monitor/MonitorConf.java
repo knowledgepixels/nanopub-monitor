@@ -171,6 +171,7 @@ public class MonitorConf {
         showMap();
         isGeoIpInfoEnabled();
         probePrivateAddresses();
+        approvedAnnouncersOnly();
     }
 
     /**
@@ -218,6 +219,18 @@ public class MonitorConf {
      */
     public boolean probePrivateAddresses() {
         return getBoolean("probe-private-addresses");
+    }
+
+    /**
+     * Whether the monitor lists a service only if the nanopublication that announces it is
+     * signed with a key of an account the network approves. On unless the monitor watches a
+     * network of its own: anybody can publish such a nanopublication, and the router sends
+     * requests to the services the monitor lists.
+     *
+     * @return true if only services announced by approved accounts should be listed
+     */
+    public boolean approvedAnnouncersOnly() {
+        return getBoolean("approved-announcers-only");
     }
 
 }

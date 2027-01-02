@@ -154,4 +154,15 @@ class MonitorConfTest {
                 "the message should name the environment variable to fix, but was: " + ex.getMessage());
     }
 
+    /**
+     * Only services of approved announcers are listed unless the monitor is told otherwise.
+     */
+    @Test
+    void onlyApprovedAnnouncersUnlessSwitchedOff() {
+        assertTrue(withEnv(Map.of()).approvedAnnouncersOnly());
+        assertFalse(withEnv(Map.of("NANOPUB_MONITOR_APPROVED_ANNOUNCERS_ONLY", "false")).approvedAnnouncersOnly());
+        assertThrows(IllegalStateException.class,
+                () -> withEnv(Map.of("NANOPUB_MONITOR_APPROVED_ANNOUNCERS_ONLY", "no")).validate());
+    }
+
 }
