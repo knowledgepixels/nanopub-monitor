@@ -178,7 +178,7 @@ class MonitorPageTest {
                 assertEquals(AssetVersions.versionOf(content), m.group(3), "Version of " + m.group(1));
             }
         }
-        assertEquals(6, references, "The stylesheet, the icon and the four scripts");
+        assertEquals(7, references, "The stylesheet, the icon and the five scripts");
     }
 
     /**
@@ -370,18 +370,50 @@ class MonitorPageTest {
     }
 
     /**
-     * The Ajax timer repaints the counts and the table.
+     * The page keeps nothing on the server for a visitor: a request without a cookie, as
+     * from a crawler or a script, leaves no session and no stored page behind.
      */
     @Test
-    void theTimerRepaintsCountsAndTable() {
-        render();
+    void thePageIsStatelessAndBindsNoSession() {
         TestServers.serverList(TestServers.service("https://a.example.org/", REGISTRY_TYPE));
 
-        tester.executeAllTimerBehaviors(tester.getLastRenderedPage());
+        render();
 
-        tester.assertComponentOnAjaxResponse("counts");
-        tester.assertComponentOnAjaxResponse("tablecontainer");
+        assertTrue(tester.getLastRenderedPage().isPageStateless(), "The page has a stateful component or behavior");
+        assertTrue(tester.getSession().isTemporary(), "Rendering the page bound a session");
+        assertEquals(null, tester.getLastResponse().getRedirectLocation(), "The page is answered without a redirect");
+    }
+
+    /**
+     * The browser refreshes the live parts itself: the page names the script that fetches
+     * it again, and gives the two parts the script takes over the ids it looks for.
+     */
+    @Test
+    void thePageCarriesWhatTheRefreshScriptNeeds() {
+        TestServers.serverList(TestServers.service("https://a.example.org/", REGISTRY_TYPE));
+
+        String markup = render();
+
+        assertTrue(markup.matches("(?s).*<script src=\"refresh\\.js(\\?v=[^\"]*)?\" defer[^>]*></script>.*"), "No refresh script, in:\n" + markup);
+        assertTrue(markup.matches("(?s).*<p class=\"counts\" id=\"counts\".*"), "No id on the counts, in:\n" + markup);
+        assertTrue(markup.matches("(?s).*<div class=\"servertable\" id=\"services\".*"), "No id on the tables, in:\n" + markup);
+        assertTrue(!markup.contains("wicket-ajax"), "The page still loads the Ajax library, in:\n" + markup);
+    }
+
+    /**
+     * A second request shows what has changed since the first, which is what the refresh
+     * script relies on.
+     */
+    @Test
+    void aSecondRequestShowsTheCurrentServices() {
+        render();
+        tester.assertLabel("counts:server-count", "0");
+        TestServers.serverList(TestServers.service("https://a.example.org/", REGISTRY_TYPE));
+
+        String markup = render();
+
         tester.assertLabel("counts:server-count", "1");
+        assertTrue(markup.contains("href=\"https://a.example.org/\""), "The new service is not in:\n" + markup);
     }
 
     /**

@@ -11,6 +11,7 @@
   <script src="world.js"></script>
   <script src="drawmap.js" defer></script>
   <script src="summarybar.js" defer></script>
+  <script src="refresh.js" defer></script>
 </head>
 
 <body>
@@ -23,7 +24,7 @@
     <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg>
   </button>
   <h1>Nanopub Monitor</h1>
-  <p class="counts" wicket:id="counts">
+  <p class="counts" id="counts" wicket:id="counts">
     <strong wicket:id="server-count"></strong> nanopub services
     running on approximately <strong wicket:id="server-ip-count"></strong> distinct servers<span wicket:id="nanopubs"
       title="The live registries count once, by the largest count among them, as do the legacy nanopub servers, and each store counts once, however many directories serve it. Test instances and query services are left out. A nanopublication held by several of these is counted once for each.">,
@@ -34,7 +35,7 @@
 
 <div id="map" wicket:id="map"></div>
 
-<div class="servertable" wicket:id="tablecontainer">
+<div class="servertable" id="services" wicket:id="tablecontainer">
   <nav class="summary" id="summary" aria-label="Service types">
     <a class="summary-card" wicket:id="summary">
       <span class="summary-name"><span class="swatch" wicket:id="swatch"></span><span wicket:id="title"></span></span>

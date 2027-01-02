@@ -3,8 +3,6 @@ package ch.tkuhn.nanopub.monitor;
 import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import org.apache.wicket.AttributeModifier;
 import org.apache.wicket.Component;
-import org.apache.wicket.ajax.AbstractAjaxTimerBehavior;
-import org.apache.wicket.ajax.AjaxRequestTarget;
 import org.apache.wicket.markup.html.WebMarkupContainer;
 import org.apache.wicket.markup.html.WebPage;
 import org.apache.wicket.markup.html.basic.Label;
@@ -18,7 +16,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.text.SimpleDateFormat;
-import java.time.Duration;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -45,14 +42,18 @@ public class MonitorPage extends WebPage {
     public MonitorPage(final PageParameters parameters) {
         super(parameters);
         logger.debug("Constructing MonitorPage");
+        // Nothing on this page needs the server to remember it: no session is made and no
+        // copy of the page is kept for a visitor. With the hint, a component added later that
+        // would change that is reported instead of quietly making the page stateful again.
+        setStatelessHint(true);
         WebMarkupContainer map = new WebMarkupContainer("map");
         map.setVisible(MonitorConf.get().showMap());
         add(map);
 
-        // The counts and the table are re-read from the live ServerList on every
-        // render, so an Ajax timer can repaint just these without a full page reload.
+        // The counts and the table are re-read from the live ServerList on every render.
+        // refresh.js fetches the page again every few seconds and takes just these two parts
+        // over from it, by the ids they have in the markup.
         final WebMarkupContainer counts = new WebMarkupContainer("counts");
-        counts.setOutputMarkupId(true);
         counts.add(new Label("server-count", new IModel<String>() {
             private static final long serialVersionUID = 1L;
 
@@ -71,7 +72,6 @@ public class MonitorPage extends WebPage {
         add(counts);
 
         final WebMarkupContainer tableContainer = new WebMarkupContainer("tablecontainer");
-        tableContainer.setOutputMarkupId(true);
         add(tableContainer);
 
         IModel<List<ServiceSection>> sections = new LoadableDetachableModel<>() {
@@ -86,19 +86,6 @@ public class MonitorPage extends WebPage {
         tableContainer.add(summaryCards(sections));
         tableContainer.add(summaryBar(sections));
         tableContainer.add(sectionTables(sections));
-
-        // Poll every 10 seconds and repaint only the counts and the table.
-        tableContainer.add(new AbstractAjaxTimerBehavior(Duration.ofSeconds(10)) {
-
-            private static final long serialVersionUID = 6657894561239871045L;
-
-            @Override
-            protected void onTimer(AjaxRequestTarget target) {
-                target.add(counts);
-                target.add(tableContainer);
-            }
-
-        });
     }
 
     /**
@@ -517,7 +504,7 @@ public class MonitorPage extends WebPage {
     /**
      * Count the distinct (non-null) IP addresses across all known servers, used as the
      * approximate "distinct servers" figure. Computed from the live ServerList on each call
-     * so it stays current across Ajax refreshes.
+     * so it stays current from one refresh of the page to the next.
      *
      * @return the number of distinct server IP addresses
      */
