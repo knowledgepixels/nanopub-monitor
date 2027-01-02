@@ -1,3 +1,14 @@
+## [1.14.1](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.14.0...nanopub-monitor-1.14.1) (2027-01-02)
+
+### Bug Fixes
+
+* **core-deps:** update dependency org.nanopub:nanopub to v1.111.1 ([a0ccd76](https://github.com/knowledgepixels/nanopub-monitor/commit/a0ccd76dc7e7031cc5057a0aae58d607f2da1fb1))
+* keep no session and no stored page per visitor ([667e278](https://github.com/knowledgepixels/nanopub-monitor/commit/667e278dcf0b783fb1866caf9ffee669276a3d10))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([3563c05](https://github.com/knowledgepixels/nanopub-monitor/commit/3563c054a707a6947e2435278d37b1156cd56776))
+
 ## [1.14.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.3...nanopub-monitor-1.14.0) (2027-01-02)
 
 ### Features
