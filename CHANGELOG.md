@@ -1,3 +1,13 @@
+## [1.14.0](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.3...nanopub-monitor-1.14.0) (2027-01-02)
+
+### Features
+
+* list only services announced by approved accounts ([39f057c](https://github.com/knowledgepixels/nanopub-monitor/commit/39f057ce875b597416aa70e9828d7bba9dbd10fc))
+
+### General maintenance
+
+* setting next snapshot version [skip ci] ([9c4774b](https://github.com/knowledgepixels/nanopub-monitor/commit/9c4774b5d1ca82cb29147b22bbe47022457d7eb4))
+
 ## [1.13.3](https://github.com/knowledgepixels/nanopub-monitor/compare/nanopub-monitor-1.13.2...nanopub-monitor-1.13.3) (2027-01-01)
 
 ### Bug Fixes
