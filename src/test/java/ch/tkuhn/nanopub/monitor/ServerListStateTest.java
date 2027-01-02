@@ -1,11 +1,17 @@
 package ch.tkuhn.nanopub.monitor;
 
 import org.junit.jupiter.api.Test;
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import org.nanopub.extra.services.ApiResponse;
 import org.nanopub.extra.services.ApiResponseEntry;
 
+import java.io.IOException;
+import java.io.StringReader;
+
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -665,6 +671,206 @@ class ServerListStateTest {
         sl.addTestInstances(probe);
 
         assertEquals(List.of("https://test.former-a.example.org/"), probed.subList(2, probed.size()));
+    }
+
+    private static final String ADA = "https://orcid.org/0000-0000-0000-0001";
+    private static final String ALAN = "https://orcid.org/0000-0000-0000-0002";
+
+    /**
+     * The approved accounts of Ada, with the key "key-of-ada", and of Alan, with "key-of-alan".
+     *
+     * @return the accounts
+     */
+    private static ApprovedAccounts adaAndAlan() {
+        try {
+            return ApprovedAccounts.parse(new StringReader("["
+                    + "{\"agent\":\"" + ADA + "\",\"pubkey\":\"" + ApprovedAccounts.hashOf("key-of-ada")
+                    + "\",\"status\":\"loaded\",\"name\":\"Ada Lovelace\"},"
+                    + "{\"agent\":\"" + ALAN + "\",\"pubkey\":\"" + ApprovedAccounts.hashOf("key-of-alan")
+                    + "\",\"status\":\"loaded\"}]"));
+        } catch (IOException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    /**
+     * Build a row of the services query, signed with the given key.
+     *
+     * @param service     the "service" column
+     * @param serviceType the "serviceType" column
+     * @param pubkey      the "pubkey" column, or null to leave it out
+     * @return the row
+     */
+    private static ApiResponseEntry row(String service, String serviceType, String pubkey) {
+        ApiResponseEntry entry = row(service, serviceType);
+        if (pubkey != null) {
+            entry.add("pubkey", pubkey);
+        }
+        return entry;
+    }
+
+    /**
+     * Anybody can publish a nanopublication that announces a service, so only the services that
+     * an approved account announces are kept, each with who announces it.
+     */
+    @Test
+    void onlyServicesOfApprovedAccountsAreKept() {
+        ApiResponse resp = new ApiResponse();
+        resp.add(row("https://registry.example.org/", REGISTRY_TYPE, "key-of-ada"));
+        resp.add(row("https://other.example.org/", REGISTRY_TYPE, "key-of-nobody"));
+        resp.add(row("https://unsigned.example.org/", REGISTRY_TYPE, null));
+        resp.add(row("https://query.example.org/", QUERY_TYPE, "key-of-alan"));
+
+        Map<NanopubService, List<Announcer>> services = ServerList.toAnnouncedServices(resp, adaAndAlan());
+
+        assertEquals(List.of(TestServers.service("https://registry.example.org/", REGISTRY_TYPE),
+                TestServers.service("https://query.example.org/", QUERY_TYPE)), List.copyOf(services.keySet()));
+        assertEquals(List.of(new Announcer(ADA, "Ada Lovelace")),
+                services.get(TestServers.service("https://registry.example.org/", REGISTRY_TYPE)));
+        assertEquals(List.of(new Announcer(ALAN, null)),
+                services.get(TestServers.service("https://query.example.org/", QUERY_TYPE)));
+    }
+
+    /**
+     * A service that several nanopublications announce is kept if one of them counts, and is
+     * announced by those that count alone.
+     */
+    @Test
+    void aServiceIsAnnouncedByItsApprovedAnnouncersAlone() {
+        ApiResponse resp = new ApiResponse();
+        resp.add(row("https://registry.example.org/", REGISTRY_TYPE, "key-of-nobody"));
+        resp.add(row("https://registry.example.org/", REGISTRY_TYPE, "key-of-alan"));
+        resp.add(row("https://registry.example.org/", REGISTRY_TYPE, "key-of-ada"));
+        resp.add(row("https://registry.example.org/", REGISTRY_TYPE, "key-of-ada"));
+
+        Map<NanopubService, List<Announcer>> services = ServerList.toAnnouncedServices(resp, adaAndAlan());
+
+        assertEquals(List.of(new Announcer(ADA, "Ada Lovelace"), new Announcer(ALAN, null)),
+                services.get(TestServers.service("https://registry.example.org/", REGISTRY_TYPE)),
+                "Each announcer once, in the order of their IRIs");
+    }
+
+    /**
+     * A service is a URL together with a type, so an approved announcement of a URL under one
+     * type does not let in what somebody else announces at that URL under another type.
+     */
+    @Test
+    void anAnnouncementCountsForItsOwnTypeOnly() {
+        ApiResponse resp = new ApiResponse();
+        resp.add(row("https://query.example.org/", QUERY_TYPE, "key-of-ada"));
+        resp.add(row("https://query.example.org/", REGISTRY_TYPE, "key-of-nobody"));
+
+        Map<NanopubService, List<Announcer>> services = ServerList.toAnnouncedServices(resp, adaAndAlan());
+
+        assertEquals(List.of(TestServers.service("https://query.example.org/", QUERY_TYPE)), List.copyOf(services.keySet()));
+    }
+
+    /**
+     * A row that describes no service at an HTTP(S) URL is left out whoever signed it.
+     */
+    @Test
+    void anApprovedAccountCannotAnnounceWhatIsNoService() {
+        ApiResponse resp = new ApiResponse();
+        resp.add(row("javascript:void(0)", REGISTRY_TYPE, "key-of-ada"));
+        resp.add(row("https://user:secret@credentials.example.org/", REGISTRY_TYPE, "key-of-ada"));
+
+        assertTrue(ServerList.toAnnouncedServices(resp, adaAndAlan()).isEmpty());
+    }
+
+    /**
+     * A source that says who announces its services, which a test can change between refreshes.
+     */
+    private static final class AnnouncingSource implements ServerList.ServiceSource {
+
+        private final Map<NanopubService, List<Announcer>> announced = new LinkedHashMap<>();
+
+        @Override
+        public List<NanopubService> fetchServices() {
+            return new ArrayList<>(announced.keySet());
+        }
+
+        @Override
+        public List<Announcer> announcersOf(NanopubService service) {
+            return announced.getOrDefault(service, List.of());
+        }
+    }
+
+    /**
+     * The list knows who announces each service, as of the latest refresh.
+     */
+    @Test
+    void theListKnowsWhoAnnouncesAService() {
+        NanopubService registry = TestServers.service("https://registry.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(registry);
+        AnnouncingSource source = new AnnouncingSource();
+        source.announced.put(registry, List.of(new Announcer(ADA, "Ada Lovelace")));
+        ServerList sl = ServerList.resetTo(source);
+
+        assertEquals(List.of(new Announcer(ADA, "Ada Lovelace")), sl.getAnnouncers(registry));
+
+        source.announced.put(registry, List.of(new Announcer(ALAN, null)));
+        sl.refresh();
+
+        assertEquals(List.of(new Announcer(ALAN, null)), sl.getAnnouncers(registry));
+    }
+
+    /**
+     * A source that does not check who announces a service names nobody.
+     */
+    @Test
+    void aSourceThatChecksNoAnnouncersNamesNone() {
+        NanopubService registry = TestServers.service("https://registry.example.org/", REGISTRY_TYPE);
+        ServerList sl = TestServers.serverList(registry);
+
+        assertTrue(sl.getAnnouncers(registry).isEmpty());
+    }
+
+    /**
+     * A test instance is not announced itself, so it is announced by whoever announces the
+     * service it mirrors.
+     */
+    @Test
+    void aTestInstanceHasTheAnnouncersOfTheServiceItMirrors() {
+        NanopubService registry = TestServers.service("https://registry.example.org/", REGISTRY_TYPE);
+        NanopubService nanodash = TestServers.service("https://registry.example.org/", NANODASH_TYPE);
+        NanopubService otherRegistry = TestServers.service("https://other.example.org/", REGISTRY_TYPE);
+        NanopubService test = TestServers.service("https://test.registry.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(registry, nanodash, otherRegistry, test);
+        AnnouncingSource source = new AnnouncingSource();
+        source.announced.put(registry, List.of(new Announcer(ADA, "Ada Lovelace")));
+        source.announced.put(nanodash, List.of(new Announcer(ALAN, null)));
+        source.announced.put(otherRegistry, List.of(new Announcer(ALAN, null)));
+        ServerList sl = ServerList.resetTo(source);
+        sl.addTestInstances(candidate -> candidate.equals(test));
+
+        assertNotNull(sl.getServerData(test));
+        assertEquals(List.of(new Announcer(ADA, "Ada Lovelace")), sl.getAnnouncers(test),
+                "Those of the registry it mirrors, and not those of another kind of service at that URL");
+    }
+
+    /**
+     * A service whose announcer is no longer approved is no longer announced, and drops off the
+     * list like any other that is not.
+     */
+    @Test
+    void aServiceWhoseAnnouncerIsNoLongerApprovedDropsOff() {
+        NanopubService kept = TestServers.service("https://kept.example.org/", REGISTRY_TYPE);
+        NanopubService gone = TestServers.service("https://gone.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(kept, gone);
+        AnnouncingSource source = new AnnouncingSource();
+        source.announced.put(kept, List.of(new Announcer(ADA, "Ada Lovelace")));
+        source.announced.put(gone, List.of(new Announcer(ALAN, null)));
+        ServerList sl = ServerList.resetTo(source);
+        long start = System.currentTimeMillis();
+
+        source.announced.remove(gone);
+        sl.refresh(start);
+        assertNotNull(sl.getServerData(gone), "Not at once: one refresh may miss a service");
+        sl.refresh(start + ServerList.DROP_UNANNOUNCED_AFTER_MS);
+
+        assertNull(sl.getServerData(gone));
+        assertTrue(sl.getAnnouncers(gone).isEmpty());
+        assertEquals(List.of(new Announcer(ADA, "Ada Lovelace")), sl.getAnnouncers(kept));
     }
 
 }

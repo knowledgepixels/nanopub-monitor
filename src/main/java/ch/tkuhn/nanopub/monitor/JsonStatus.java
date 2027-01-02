@@ -1,5 +1,6 @@
 package ch.tkuhn.nanopub.monitor;
 
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import org.apache.wicket.request.resource.ByteArrayResource;
@@ -65,7 +66,7 @@ public class JsonStatus implements SerializableSupplier<IResource> {
      *
      * @param sl the server list to describe
      * @return the status, with the monitor version, the generation time, the time the last scan
-     * finished and one entry per server
+     * finished, whether only services of approved announcers are listed, and one entry per server
      */
     static Map<String, Object> statusOf(ServerList sl) {
         Map<String, Object> root = new LinkedHashMap<>();
@@ -76,6 +77,9 @@ public class JsonStatus implements SerializableSupplier<IResource> {
         // still if the scanner does.
         Long lastScan = ServerScanner.getLastScanCompletedAt();
         root.put("lastScanCompletedAt", lastScan == null ? null : java.time.Instant.ofEpochMilli(lastScan).toString());
+        // Whether the servers below are only those that approved accounts announce. If not,
+        // "announcedBy" is empty for each of them, which then says nothing about the server.
+        root.put("approvedAnnouncersOnly", MonitorConf.get().approvedAnnouncersOnly());
 
         List<Map<String, Object>> servers = new ArrayList<>();
         for (ServerData sd : sl.getSortedServerData()) {
@@ -85,6 +89,10 @@ public class JsonStatus implements SerializableSupplier<IResource> {
             s.put("typeLabel", sd.getService().getTypeLabel());
             s.put("version", sd.getVersion());
             s.put("testInstance", sd.isTestInstance());
+            // The agents whose approved accounts announce the service, for a consumer that
+            // trusts some announcers more than others. A test instance has those of the
+            // service it mirrors.
+            s.put("announcedBy", sl.getAnnouncers(sd.getService()).stream().map(Announcer::agent).toList());
             s.put("readOnly", sd.isReadOnly());
             s.put("directory", sd.isDirectory());
             s.put("storeCount", sd.getStoreCount());
@@ -95,6 +103,9 @@ public class JsonStatus implements SerializableSupplier<IResource> {
             s.put("originalSetting", sd.getOriginalSetting());
             s.put("trustStateHash", sd.getTrustStateHash());
             s.put("trustNetworkHash", sd.getTrustNetworkHash());
+            // With "readOnly", what a consumer needs to form the consensus among the servers it
+            // trusts by itself: a registry that is read-only or has this off has no say in it.
+            s.put("trustCalculation", sd.isTrustCalculationEnabled());
             s.put("hashGroup", sl.getHashGroupLabel(sd));
             s.put("loadedNanopubChecksum", sd.getLoadedNanopubChecksum());
             s.put("nanopubCount", sd.getNanopubCount());

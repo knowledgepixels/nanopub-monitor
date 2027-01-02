@@ -3,6 +3,7 @@ package ch.tkuhn.nanopub.monitor;
 import org.junit.jupiter.api.Test;
 
 import java.util.Date;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,6 +66,16 @@ class ServiceCellsTest {
         assertEquals("RAkYh4UPJr", ServiceCells.formatSetting("RAkYh4UPJrXYZ", "RAkYh4UPJrXYZ"));
         assertEquals("RAkYh4UPJr → RAoX12bTwq", ServiceCells.formatSetting("RAkYh4UPJrXYZ", "RAoX12bTwqXYZ"));
         assertEquals("", ServiceCells.formatSetting(null, null));
+    }
+
+    @Test
+    void announcersAreNamedAfterOneAnother() {
+        assertEquals("", ServiceCells.formatAnnouncers(List.of()));
+        assertEquals("announced by Ada Lovelace", ServiceCells.formatAnnouncers(
+                List.of(new ApprovedAccounts.Announcer("https://orcid.org/0000-0000-0000-0001", "Ada Lovelace"))));
+        assertEquals("announced by Ada Lovelace, 0000-0000-0000-0002", ServiceCells.formatAnnouncers(
+                List.of(new ApprovedAccounts.Announcer("https://orcid.org/0000-0000-0000-0001", "Ada Lovelace"),
+                        new ApprovedAccounts.Announcer("https://orcid.org/0000-0000-0000-0002", null))));
     }
 
 }

@@ -1,6 +1,7 @@
 package ch.tkuhn.nanopub.monitor;
 
 import org.junit.jupiter.api.Test;
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import org.slf4j.LoggerFactory;
 
 import java.time.Instant;
@@ -64,7 +65,7 @@ class JsonStatusTest {
         Instant lastScan = Instant.parse((String) status.get("lastScanCompletedAt"));
         assertFalse(lastScan.isBefore(before), lastScan + " is before " + before);
         assertFalse(lastScan.isAfter(Instant.parse((String) status.get("generatedAt"))));
-        assertEquals(List.of("monitorVersion", "generatedAt", "lastScanCompletedAt", "servers"),
+        assertEquals(List.of("monitorVersion", "generatedAt", "lastScanCompletedAt", "approvedAnnouncersOnly", "servers"),
                 List.copyOf(status.keySet()), "The fields there were stay as they were");
     }
 
@@ -201,6 +202,57 @@ class JsonStatusTest {
 
         assertSame(JsonStatus.instance(), JsonStatus.instance());
         assertNotNull(JsonStatus.instance().get());
+    }
+
+    /**
+     * The status says who announces each server, for a consumer that trusts some announcers
+     * more than others, and whether the monitor checks announcers at all.
+     */
+    @Test
+    void theStatusSaysWhoAnnouncesAServer() {
+        NanopubService announced = TestServers.service("https://query.example.org/", QUERY_TYPE);
+        NanopubService unchecked = TestServers.service("https://other.example.org/", QUERY_TYPE);
+        TestServers.serverList(announced, unchecked);
+        ServerList sl = ServerList.resetTo(new ServerList.ServiceSource() {
+            @Override
+            public List<NanopubService> fetchServices() {
+                return List.of(announced, unchecked);
+            }
+
+            @Override
+            public List<Announcer> announcersOf(NanopubService service) {
+                return service.equals(announced)
+                        ? List.of(new Announcer("https://orcid.org/0000-0000-0000-0001", "Ada Lovelace"),
+                        new Announcer("https://orcid.org/0000-0000-0000-0002", null)) : List.of();
+            }
+        });
+
+        Map<String, Object> status = JsonStatus.statusOf(sl);
+
+        assertEquals(MonitorConf.get().approvedAnnouncersOnly(), status.get("approvedAnnouncersOnly"));
+        for (Map<String, Object> server : servers(status)) {
+            List<String> expected = "https://query.example.org/".equals(server.get("url"))
+                    ? List.of("https://orcid.org/0000-0000-0000-0001", "https://orcid.org/0000-0000-0000-0002") : List.of();
+            assertEquals(expected, server.get("announcedBy"), "For " + server.get("url"));
+        }
+        assertEquals(2, servers(status).size());
+    }
+
+    /**
+     * The status says whether a registry calculates its trust network, which a consumer needs
+     * to tell which registries have a say in the consensus.
+     */
+    @Test
+    void theStatusSaysWhetherARegistryCalculatesTrust() {
+        NanopubService service = TestServers.service("https://registry.example.org/",
+                "https://w3id.org/np/o/service/terms/nanopub-registry-1.0");
+        ServerList sl = TestServers.serverList(service);
+
+        assertEquals(true, servers(JsonStatus.statusOf(sl)).get(0).get("trustCalculation"));
+
+        sl.getServerData(service).setTrustCalculationEnabled(false);
+
+        assertEquals(false, servers(JsonStatus.statusOf(sl)).get(0).get("trustCalculation"));
     }
 
 }

@@ -47,7 +47,7 @@ class CsvTableTest {
                 "Original Setting", "Trust State Hash", "Hash Group", "Loaded Nanopub Checksum", "Nanopub Count",
                 "Registry Nanopub Count", "Sync Lag", "Loader Age (s)", "OK Ratio", "Resp Time", "Dist",
                 "Last Seen OK", "IP Address", "Region", "Server Location", "Trust Network Hash", "Read Only",
-                "Directory", "Store Count", "Unavailable Stores", "Nanopub Count Sum"}, rows.get(0));
+                "Directory", "Store Count", "Unavailable Stores", "Nanopub Count Sum", "Announced By"}, rows.get(0));
     }
 
     /**
@@ -75,7 +75,7 @@ class CsvTableTest {
         assertArrayEquals(new String[]{"https://registry.helsinki.example.org/", REGISTRY_TYPE, "1.4.0", "true",
                 "OK", "RAcurrent", "RAoriginal", "hash-1", "consensus", "", "42", "", "", "", "1.0", "30",
                 String.valueOf(sd.getDistanceInKm()), MonitorPage.formatDate(sd.getLastSeenDate()), "192.0.2.20",
-                "Europe", "Helsinki, Finland", "network-1", "", "", "", "", ""}, row);
+                "Europe", "Helsinki, Finland", "network-1", "", "", "", "", "", ""}, row);
     }
 
     /**
@@ -101,7 +101,7 @@ class CsvTableTest {
         assertEquals("", row[8], "A directory is in no hash group");
         assertEquals("110000", row[10]);
         assertArrayEquals(new String[]{"true", "true", "3", "1", "150000"}, Arrays.copyOfRange(row, 22, 27));
-        assertEquals(27, row.length);
+        assertEquals(28, row.length);
     }
 
     /**
@@ -117,7 +117,7 @@ class CsvTableTest {
 
         assertArrayEquals(new String[]{"https://nanodash.example.org/", NANODASH_TYPE, "", "", "NOT SEEN", "", "",
                 "", "", "", "", "", "", "", "", "", "", "", "unknown IP", "unknown region",
-                "unknown city, unknown country", "", "", "", "", "", ""}, row);
+                "unknown city, unknown country", "", "", "", "", "", "", ""}, row);
     }
 
     /**
@@ -167,6 +167,33 @@ class CsvTableTest {
 
         assertSame(CsvTable.instance(), CsvTable.instance());
         assertNotNull(CsvTable.instance().get());
+    }
+
+    /**
+     * The last column names the agents who announce the service.
+     *
+     * @throws Exception if the CSV cannot be read
+     */
+    @Test
+    void theExportNamesWhoAnnouncesAService() throws Exception {
+        NanopubService service = TestServers.service("https://registry.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(service);
+        ServerList sl = ServerList.resetTo(new ServerList.ServiceSource() {
+            @Override
+            public List<NanopubService> fetchServices() {
+                return List.of(service);
+            }
+
+            @Override
+            public List<ApprovedAccounts.Announcer> announcersOf(NanopubService s) {
+                return List.of(new ApprovedAccounts.Announcer("https://orcid.org/0000-0000-0000-0001", "Ada Lovelace"),
+                        new ApprovedAccounts.Announcer("https://orcid.org/0000-0000-0000-0002", null));
+            }
+        });
+
+        String[] row = export(sl).get(1);
+
+        assertEquals("https://orcid.org/0000-0000-0000-0001 https://orcid.org/0000-0000-0000-0002", row[row.length - 1]);
     }
 
 }

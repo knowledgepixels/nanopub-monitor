@@ -1,5 +1,6 @@
 package ch.tkuhn.nanopub.monitor;
 
+import ch.tkuhn.nanopub.monitor.ApprovedAccounts.Announcer;
 import com.opencsv.CSVWriter;
 import org.apache.wicket.request.resource.ByteArrayResource;
 import org.apache.wicket.request.resource.IResource;
@@ -9,6 +10,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.util.stream.Collectors;
 
 /**
  * Provides a CSV representation of the current server data.
@@ -52,7 +54,7 @@ public class CsvTable implements SerializableSupplier<IResource> {
         logger.debug("Generating CSV export of current server data");
         StringWriter sw = new StringWriter();
         CSVWriter w = new CSVWriter(sw);
-        w.writeNext(new String[]{"URL", "Type", "Version", "Test Instance", "Status", "Current Setting", "Original Setting", "Trust State Hash", "Hash Group", "Loaded Nanopub Checksum", "Nanopub Count", "Registry Nanopub Count", "Sync Lag", "Loader Age (s)", "OK Ratio", "Resp Time", "Dist", "Last Seen OK", "IP Address", "Region", "Server Location", "Trust Network Hash", "Read Only", "Directory", "Store Count", "Unavailable Stores", "Nanopub Count Sum"});
+        w.writeNext(new String[]{"URL", "Type", "Version", "Test Instance", "Status", "Current Setting", "Original Setting", "Trust State Hash", "Hash Group", "Loaded Nanopub Checksum", "Nanopub Count", "Registry Nanopub Count", "Sync Lag", "Loader Age (s)", "OK Ratio", "Resp Time", "Dist", "Last Seen OK", "IP Address", "Region", "Server Location", "Trust Network Hash", "Read Only", "Directory", "Store Count", "Unavailable Stores", "Nanopub Count Sum", "Announced By"});
         int rowCount = 0;
         for (ServerData sd : sl.getSortedServerData()) {
             Float sr = sd.getSuccessRatio();
@@ -96,6 +98,7 @@ public class CsvTable implements SerializableSupplier<IResource> {
                     (sd.getStoreCount() == null ? "" : sd.getStoreCount().toString()),
                     (sd.getUnavailableStoreCount() == null ? "" : sd.getUnavailableStoreCount().toString()),
                     (sd.getNanopubCountSum() == null ? "" : sd.getNanopubCountSum().toString()),
+                    sl.getAnnouncers(sd.getService()).stream().map(Announcer::agent).collect(Collectors.joining(" ")),
             }));
             rowCount++;
         }

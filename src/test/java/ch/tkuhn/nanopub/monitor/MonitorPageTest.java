@@ -420,4 +420,34 @@ class MonitorPageTest {
         assertTrue(MonitorPage.formatDate(new Date()).matches("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}"));
     }
 
+    /**
+     * A row says who announces its service, by name, with the agents' IRIs in the tooltip. A
+     * name is what an agent calls itself, so it is shown as text whatever it contains.
+     */
+    @Test
+    void aRowSaysWhoAnnouncesItsService() {
+        NanopubService announced = TestServers.service("https://a.example.org/", REGISTRY_TYPE);
+        NanopubService unchecked = TestServers.service("https://b.example.org/", REGISTRY_TYPE);
+        TestServers.serverList(announced, unchecked);
+        ServerList.resetTo(new ServerList.ServiceSource() {
+            @Override
+            public List<NanopubService> fetchServices() {
+                return List.of(announced, unchecked);
+            }
+
+            @Override
+            public List<ApprovedAccounts.Announcer> announcersOf(NanopubService service) {
+                return service.equals(announced)
+                        ? List.of(new ApprovedAccounts.Announcer("https://orcid.org/0000-0000-0000-0001", "Ada <b>Lovelace</b>"))
+                        : List.of();
+            }
+        });
+
+        String markup = render();
+
+        assertTrue(markup.contains("announced by Ada &lt;b&gt;Lovelace&lt;/b&gt;"), "The name as text, in:\n" + markup);
+        assertTrue(markup.contains("title=\"Announced by https://orcid.org/0000-0000-0000-0001\""), "The IRI, in:\n" + markup);
+        assertEquals(1, markup.split("announced by ", -1).length - 1, "Nothing for a service without announcers, in:\n" + markup);
+    }
+
 }

@@ -34,7 +34,15 @@ but also means a restart starts the statistics from scratch.
 A service drops off the list once the network has stopped announcing it for ten minutes, for example because
 the nanopublication that introduced it was retracted.
 
-Anybody can announce a service, so the monitor is careful about what it requests: it tests services at public
+Anybody can publish a nanopublication that announces a service, so the monitor lists a service only if that
+nanopublication is signed with a key of an account the network approves. It takes the approved accounts from the
+account list of a registry: one of the bootstrap registries of the default nanopub setting, or one of those named in
+`NANOPUB_REGISTRY_INSTANCES`. The page says who announces each service, and the JSON export names them as
+`announcedBy`, for a consumer such as the [Nanopub Router](https://github.com/knowledgepixels/nanopub-router) that
+trusts some announcers more than others. A key that is approved later counts within a few minutes, and a service
+whose announcer is no longer approved drops off like one that is no longer announced.
+
+The monitor is also careful about what it requests: it tests services at public
 addresses only, and follows at most ten redirects, each of which has to lead to a public address too. A service
 announced at a private or local address shows as `INACCESSIBLE`.
 
@@ -89,6 +97,13 @@ about:
 - `NANOPUB_MONITOR_PROBE_PRIVATE_ADDRESSES` - whether to test services at private and local addresses as well
   (default `false`). Only for a monitor that watches a network of your own; leave it off on the public network, where
   anybody can announce a service.
+- `NANOPUB_MONITOR_APPROVED_ANNOUNCERS_ONLY` - whether to list only services announced with a key of an approved
+  account (default `true`). Only switch it off for a monitor that watches a network of your own; the JSON export
+  then names no announcers. Without a reachable registry to get the account list from, the monitor comes up but has
+  nothing to show.
+- `NANOPUB_REGISTRY_INSTANCES` - a whitespace-separated list of registries (with trailing slash) to get the account
+  list from. Left unset, the monitor asks the bootstrap registries of the default nanopub setting, which is what a
+  public instance wants.
 
 The defaults of all settings live in
 [conf.properties](src/main/resources/ch/tkuhn/nanopub/monitor/conf.properties), and each can also be overridden by a
